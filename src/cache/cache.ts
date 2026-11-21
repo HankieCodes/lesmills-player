@@ -29,12 +29,51 @@ export async function readJson<T>(filePath: string): Promise<T | null> {
   }
 }
 
-/** Write via a temp file so a crash never leaves half a JSON file behind. */
-export async function writeJson(filePath: string, value: unknown): Promise<void> {
+export type CacheLogLevel = "info" | "warn" | "error";
+export type CacheLog = (level: CacheLogLevel, message: string, detail?: unknown) => void;
+
+let cacheLog: CacheLog | null = null;
+
+/** The Electron main log, injected so the cache stays free of Electron imports. */
+export function setCacheLogger(logger: CacheLog | null): void {
+  cacheLog = logger;
+}
+
+/**
+ * Writes to one target are serialized in-process, and every write gets its own temp name
+ * (pid + counter). Two concurrent writes to the same JSON used to share a temp path, so the
+ * second rename failed with ENOENT and could clobber the first result.
+ */
+const writeQueues = new Map<string, Promise<void>>();
+let tempCounter = 0;
+
+async function writeJsonNow(filePath: string, value: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(value), "utf8");
-  await fs.rename(tmp, filePath);
+  const tmp = `${filePath}.${process.pid}.${++tempCounter}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(value), "utf8");
+    try {
+      await fs.rename(tmp, filePath);
+    } catch {
+      // A transient failure (a virus scanner or another writer) is worth one retry.
+      await fs.rename(tmp, filePath);
+    }
+  } catch (error) {
+    await fs.rm(tmp, { force: true });
+    throw error;
+  }
+}
+
+/** Write via a unique temp file so a crash never leaves half a JSON file behind. */
+export function writeJson(filePath: string, value: unknown): Promise<void> {
+  const previous = writeQueues.get(filePath) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => writeJsonNow(filePath, value));
+  const forget = () => {
+    if (writeQueues.get(filePath) === next) writeQueues.delete(filePath);
+  };
+  next.then(forget, forget);
+  writeQueues.set(filePath, next);
+  return next;
 }
 
 const HEX = /^[0-9a-f]{64}$/;
@@ -52,13 +91,26 @@ export async function cachedSha256(filePath: string, cacheDir: string): Promise<
   const stat = await fs.stat(filePath);
   const key = `${path.resolve(filePath)}|${stat.size}|${Math.round(stat.mtimeMs)}`;
   const indexPath = path.join(cacheDir, "cache", "hashes.json");
-  const index = (await readJson<Record<string, string>>(indexPath)) ?? {};
+  const index = await readHashesIndex(indexPath);
   if (HEX.test(index[key] ?? "")) return index[key];
   const digest = await sha256File(filePath);
-  const latest = (await readJson<Record<string, string>>(indexPath)) ?? {};
+  const latest = await readHashesIndex(indexPath);
   latest[key] = digest;
   await writeJson(indexPath, latest);
   return digest;
+}
+
+/** The hash index is a convenience: an unreadable one is rebuilt, and that is logged. */
+async function readHashesIndex(indexPath: string): Promise<Record<string, string>> {
+  const exists = await fs.access(indexPath).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) return {};
+  const value = await readJson<Record<string, string>>(indexPath);
+  if (value !== null) return value;
+  cacheLog?.("warn", `cache: hashes index corrupted, rebuilding ${indexPath}`);
+  return {};
 }
 
 /** Fingerprint series + energy envelope of one audio source (a video's soundtrack or an MP3). */

@@ -99,22 +99,29 @@ One JSON per video, rebuilt on every analysis and stored in the cache dir's `cac
 
 ### 4.2 Tracks, pairing and the workspace file
 
-- A **track** is identified by its file-name stem (case-insensitive, whitespace-normalized). `05 - Squats.mp3` and `05 - Squats.lrc` are the same track wherever they live on disk.
+- A **track** is identified by its file-name stem (case-insensitive, whitespace-normalized). `05 - Squats.mp3` and `05 - Squats.lrc` are the same track wherever they live on disk. A `trackIdentities` entry keeps that key and display label when **Set File Path** swaps in a differently named file, so settings, pairs and manual alignments survive.
 - The **track number** is the leading digits of the stem; files without one get the next free number in the order added. Tracks sort by number.
 - A track exists as soon as **either** file is present. MP3 only: it aligns the videos but shows no choreography text. LRC only: it shows text but cannot be aligned yet.
+- **Workspaces are v3 only.** There is no migration: an older/invalid file is discarded and logged, the app starts empty, and the next auto-save writes v3.
 - The **workspace** is a JSON file listing only what the user added; everything else is derived. `manualAlignments` are the user's alignment-editor corrections (§6.3), stored so they survive **Clear cache** and travel with **Save copy…**:
 
 ```json
 {
-  "version": 2,
-  "videos": [{ "path": "…", "source": "self" | "masterclass" }],
+  "version": 3,
+  "primaryVideoPath": "…",
+  "videos": [{ "path": "…", "label": "Self", "volume": 0.8, "muted": true, "captions": false }],
   "mp3s": ["…"],
   "lrcs": ["…"],
+  "trackPairs": [{ "mp3Path": "…", "lrcPath": "…" }],
+  "trackIdentities": [{ "path": "…", "key": "02 - squats", "label": "02 - Squats" }],
+  "mp3Audio": { "volume": 0.8, "muted": true },
   "manualAlignments": [
     { "videoPath": "…", "trackKey": "02 - squats", "startSec": 402.5, "method": "manual", "confidence": null }
   ]
 }
 ```
+
+Video labels are display-only: the presets are **Self** and **Masterclass**, assigned in rotation as videos are added (Self, Masterclass, Self, …) with an unused preset preferred after removals. The tile badge cycles presets; **Other…** in the tile menu sets any custom text. The label is the only video identity — there is no `source`/type field. Volume, mute, captions and the primary clock are persisted in the workspace; the single shared MP3 player's volume/mute default to 0.8 / muted (opt-in audio), independent of the active track.
 
 A correction is keyed by `videoPath` + `trackKey`; re-saving replaces it. An absent entry means the track is aligned automatically. Files that disappear from the workspace drop their corrections too.
 
@@ -159,8 +166,8 @@ Known wrinkles, by design:
 
 Desktop app (Electron main process + React renderer); one *session* = the current workspace: its videos, with their alignment JSONs, plus the pooled MP3/LRC tracks.
 
-- **Transport model:** a virtual master clock running on the **reference video's** timeline (the first video in the workspace). For any other video the target time is found through the MP3 timeline: reference time → track + MP3 time (`t = refTime − ref.videoStartSec`) → `video.videoStartSec + t`. LRC cues are native to the MP3 timeline. A video with no alignment (or any video when the reference has none) is **not synchronized**: it plays on the master clock from its own 0:00 and is flagged "not synced". When the reference has no alignment the choreography tile previews a chosen track against the video's time, labelled "not synced".
-- **Sync loop:** `requestAnimationFrame`; if a playing video is > 0.30 s off target, hard-seek; if 0.08–0.30 s off, nudge `playbackRate` (0.95/1.05) until it converges. Pause/play/seek applies to all panes together.
+- **Transport model:** a virtual master clock running on the **reference (primary) video's** timeline. The tile badge and the choreography table column headers show the video's label; the file name is in the tooltip. **Set as Primary (clock)** in the video menu pauses playback, maps the current master time through the MP3 timeline onto the new reference's track (0:00 when that track is missing), clears the loop and logs the switch. For any other video the target time is found through the MP3 timeline: reference time → track + MP3 time (`t = refTime − ref.videoStartSec`) → `video.videoStartSec + t`. LRC cues are native to the MP3 timeline. A video with no alignment (or any video when the reference has none) is **not synchronized**: it plays on the master clock from its own 0:00 and is flagged "not synced". When the reference has no alignment the choreography tile previews a chosen track against the video's time, labelled "not synced".
+- **Sync loop:** `requestAnimationFrame`; if a playing video is > 0.30 s off target, hard-seek; if 0.08–0.30 s off, nudge `playbackRate` (0.95/1.05) until it converges. Pause/play/seek applies to all panes together and to the optional MP3 layer: the active track's MP3 is driven from the same master clock through `mp3TimeForTrack`, with a hard seek above 0.30 s. It is muted by default (volume 0.8), controlled by the text Mute button in the choreography header and the shared Volume slider/Mute item in its menu, independent of video mute, and idle with a logged reason when unaligned or missing.
 - **Layout:** one strict grid of tiles — a tile per video plus the choreography tile — with no sidebar. The choreography tile lists the current track's LRC lines (active line highlighted, auto-scrolling; lines are **clickable → seek all panes** to that cue) and, below, the pooled track list: per track the MP3 / LRC present or missing, a remove button for each file, and each video's match status.
 - **Coaching controls:** track quick-jump (prev/next), loop current LRC block (between this line's timestamp and the next), ±5 s skip, playback speed (0.5/0.75/1/1.25), a per-track confidence badge (from alignment JSON) so Hank knows which syncs to distrust.
 - **Alignment editor:** a track name in the choreography tile's track table is a link. Clicking a track other than the active one jumps the master clock to that track's start; clicking the active track opens the editor (§6.3) so a wrong or missing match can be corrected by hand. A track with no start yet opens the editor directly, since there is nowhere to jump.
@@ -171,7 +178,7 @@ Desktop app (Electron main process + React renderer); one *session* = the curren
 
 ### 6.1 Workspace & tiles (v1)
 
-- A *workspace* is the JSON file described in §4.2: the videos (each labelled *self* or *masterclass*, default *self*, toggled by clicking the badge on its tile), MP3 paths, LRC paths and the user's alignment-editor corrections. It is saved automatically on every change to `workspace.json` in the user data dir and reopened on launch. **New** clears it, **Open…** loads a workspace file, **Save copy…** writes one anywhere. Files that have gone missing stay listed and are flagged; they are never analyzed.
+- A *workspace* is the v3 JSON file described in §4.2: the videos (each with a rotating *Self*/*Masterclass* label or custom text, persisted volume/mute/captions and a `primaryVideoPath`), MP3 paths, LRC paths, manual pairs/track identities, one shared MP3 audio setting and the user's alignment-editor corrections. It is saved automatically on every change to `workspace.json` in the user data dir and reopened on launch. **New** clears it, **Open…** loads a v3 workspace file, **Save copy…** writes one anywhere. Only v3 is accepted — an old file is discarded and logged, not migrated. Files that have gone missing stay listed and are flagged; they are never analyzed. The ⋯ menus use Base UI primitives for keyboard access and hover submenus that close on pointer leave. Tile menus offer label changes, primary clock, audio settings, captions, Set File Path… and removal; the choreography menu offers the shared MP3 Volume/Mute and, per detached file, **Link to MP3** / **Link to LRC** submenus listing unpaired candidates. Every action is written to `main.log`.
 - Tile types: **video tiles** (one per video) and one **choreography tile** holding the pooled MP3/LRC tracks, in a strict grid.
 - Any file can be added at any time. Videos are playable immediately; with no MP3s they play unsynchronized from 0:00.
 - **Analysis is automatic and incremental:** whenever the set of MP3s changes (or a video is added), every video whose alignment was built for a different MP3 set is re-analyzed. Jobs run one at a time; a progress bar and message show at the bottom of the video tile being analyzed. Because results are cached per (video, MP3) (§4.3), only new MP3s cost real work. MP3/LRC-only changes never need user action.

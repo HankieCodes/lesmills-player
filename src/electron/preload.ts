@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AnalyzeInput, AnalyzeOutput, AnalyzeProgress } from "../analyzer/analyzer";
-import type { GuidedAlignInput, GuidedAlignmentResult, ParsedLrc, WorkspaceFile } from "../shared/types";
+import type { FileKind } from "../shared/files";
+import type { GuidedAlignInput, GuidedAlignmentResult, LrcLoadResult, WorkspaceFile } from "../shared/types";
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -8,9 +9,11 @@ const api = {
   analyze: (input: AnalyzeInput) => invoke<AnalyzeOutput>("lmplayer:analyze", input),
   /** Reanalyze one track only around a start picked in the alignment editor. */
   alignTrack: (input: GuidedAlignInput) => invoke<GuidedAlignmentResult>("lmplayer:alignTrack", input),
-  loadLrc: (lrcPath: string) => invoke<ParsedLrc | null>("lmplayer:lrc", lrcPath),
+  loadLrc: (lrcPath: string) => invoke<LrcLoadResult | null>("lmplayer:lrc", lrcPath),
   /** Native multi-select file dialog (videos, MP3, LRC). */
   pickFiles: () => invoke<string[]>("lmplayer:pickFiles"),
+  /** Native single-file picker used to replace or attach one file of a given kind. */
+  pickFile: (kind: FileKind) => invoke<string | null>("lmplayer:pickFile", kind),
   exists: (paths: string[]) => invoke<Record<string, boolean>>("lmplayer:exists", paths),
   workspace: {
     load: () => invoke<WorkspaceFile | null>("lmplayer:workspace:load"),

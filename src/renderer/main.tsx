@@ -1,6 +1,7 @@
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { installGlobalLogging } from "./logging";
 import "./styles.css";
 
 function showFatal(text: string): void {
@@ -33,6 +34,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     return this.props.children;
   }
 }
+
+installGlobalLogging();
 
 window.addEventListener("error", (e) => showFatal(`${e.message}\n${e.filename}:${e.lineno}`));
 window.addEventListener("unhandledrejection", (e) => console.error("Unhandled rejection", e.reason));

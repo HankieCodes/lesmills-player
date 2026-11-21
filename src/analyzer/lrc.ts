@@ -10,7 +10,9 @@ const CUE_PATTERN = /^\[(\d{1,3}):(\d{1,2})(?:[.,](\d{1,3}))?\]/;
  */
 export function parseLrc(source: string, path: string): ParsedLrc {
   const cues: LrcCue[] = [];
-  const lines = source.split(/\r?\n/);
+  // A UTF-8 BOM is legal at the start of the file; left in place it would hide the first cue.
+  const body = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  const lines = body.split(/\r?\n/);
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (line.length === 0) continue;

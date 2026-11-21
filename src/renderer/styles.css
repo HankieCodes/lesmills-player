@@ -544,11 +544,22 @@ button.tiny {
   position: fixed;
   inset: 0;
   z-index: 50;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.modal-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 51;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.modal-viewport .modal {
+  pointer-events: auto;
 }
 
 .modal {
@@ -814,4 +825,215 @@ button.track-link.active {
   color: var(--foreground);
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* ---- tiles, menus and label modal ---- */
+.tile-subtitle {
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.menu-trigger {
+  padding: 2px 8px;
+  line-height: 1;
+}
+
+button.speaker {
+  padding: 2px 6px;
+  line-height: 1;
+}
+
+.menu-positioner {
+  z-index: 100;
+}
+
+.menu-panel {
+  min-width: 210px;
+  max-width: min(360px, 92vw);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  font-size: 12px;
+}
+
+.menu-submenu {
+  min-width: 230px;
+}
+
+.menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 6px 18px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+}
+
+.menu-item:hover:not([data-disabled]),
+.menu-item[data-highlighted],
+.menu-item[data-popup-open] {
+  background: var(--border);
+}
+
+.menu-item[data-disabled],
+.menu-slider.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.menu-check {
+  position: absolute;
+  left: 0;
+  width: 12px;
+  flex-shrink: 0;
+  color: var(--primary);
+  text-align: center;
+}
+
+.menu-check > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.menu-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-arrow {
+  color: var(--muted);
+}
+
+.menu-item[data-checked] .menu-item-label {
+  font-weight: 600;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 12px 4px 18px;
+  background: var(--border);
+}
+
+.menu-slider {
+  padding: 6px 12px 8px 18px;
+}
+
+.menu-slider-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.menu-slider-value {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-slider-root {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 16px;
+  touch-action: none;
+  user-select: none;
+}
+
+.menu-slider-control {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 16px;
+  touch-action: none;
+  user-select: none;
+}
+
+.menu-slider-track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.menu-slider-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--primary);
+  border-radius: inherit;
+}
+
+.menu-slider-thumb {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--primary);
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  /* Base UI sets the exact left/top and translate on the thumb; adding a CSS transform
+     here would centre it twice. */
+  outline: none;
+  cursor: grab;
+}
+
+.menu-slider-thumb[data-dragging] {
+  cursor: grabbing;
+}
+
+.menu-slider-thumb:focus-visible {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+.menu-track-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.menu-track-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-track-name.active {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.menu-track-state {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.modal.label-modal {
+  width: min(440px, 100%);
+}
+
+.label-modal .modal-body input {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.label-modal .modal-body .hint {
+  margin-top: 8px;
 }

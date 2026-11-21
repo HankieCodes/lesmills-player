@@ -1,14 +1,20 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { statusForConfidence } from "../../analyzer/status";
-import type { MatchReport, VideoSource } from "../../shared/types";
+import { VIDEO_LABELS, type MatchReport } from "../../shared/types";
+import { isPresetLabel } from "../../shared/workspace";
 import type { VideoAnalysis } from "../types";
+import { uiLog } from "../logging";
+import { DropdownMenu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSlider, MenuSubmenu } from "./Menu";
 
 interface VideoTileProps {
   path: string;
   fileName: string;
-  source: VideoSource;
+  label: string;
   missing: boolean;
   isReference: boolean;
+  volume: number;
+  muted: boolean;
+  captions: boolean;
   analysis: VideoAnalysis | undefined;
   /** False when this video has no alignment (or the reference has none): it just plays from 0:00. */
   synced: boolean;
@@ -21,28 +27,97 @@ interface VideoTileProps {
   report: MatchReport | null;
   registerRef: (path: string, el: HTMLVideoElement | null) => void;
   onDuration: (path: string, durationSec: number) => void;
-  onToggleSource: (path: string) => void;
+  onCycleLabel: (path: string) => void;
+  onSetLabel: (path: string, label: string) => void;
+  onOpenLabelModal: (path: string) => void;
+  onSetPrimary: (path: string) => void;
+  onAudio: (path: string, audio: { volume?: number; muted?: boolean }) => void;
+  onCaptions: (path: string, on: boolean) => void;
+  onSetFilePath: (path: string) => void;
   onRemove: (path: string) => void;
 }
 
+/** Why the picture is unusable: a media error, or a file Chromium demuxes but has no decoder for. */
+type PlaybackProblem = "error" | "no-picture";
+
+function captionTracks(video: HTMLVideoElement): TextTrack[] {
+  return Array.from(video.textTracks).filter((track) => track.kind === "subtitles" || track.kind === "captions");
+}
+
 export function VideoTile(props: VideoTileProps) {
-  const { path, fileName, source, missing, isReference, analysis, synced, confidence, manual, missingTrack, report } = props;
-  const [muted, setMuted] = useState(!isReference);
-  const [playError, setPlayError] = useState(false);
+  const { path, fileName, label, missing, isReference, volume, muted, captions, analysis, synced, confidence, manual, missingTrack, report, registerRef } =
+    props;
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const captionWarned = useRef(false);
+  const [problem, setProblem] = useState<PlaybackProblem | null>(null);
+  const [hasCaptions, setHasCaptions] = useState(false);
+  const [draftVolume, setDraftVolume] = useState(volume);
   const status = confidence === null || manual ? null : statusForConfidence(confidence);
   const unmatched = report?.results.filter((r) => r.status === "unmatched").length ?? 0;
   const running = analysis?.running ?? null;
+  const presetLabel = VIDEO_LABELS.find((preset) => preset.toLowerCase() === label.toLowerCase()) ?? "";
+
+  useEffect(() => setDraftVolume(volume), [volume]);
+
+  const setVideoRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      videoRef.current = el;
+      registerRef(path, el);
+    },
+    [path, registerRef],
+  );
+
+  // Chromium exposes text tracks only after metadata (and may add more later).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const refresh = () => setHasCaptions(captionTracks(video).length > 0);
+    const tracks = video.textTracks;
+    tracks.addEventListener("addtrack", refresh);
+    tracks.addEventListener("removetrack", refresh);
+    refresh();
+    return () => {
+      tracks.removeEventListener("addtrack", refresh);
+      tracks.removeEventListener("removetrack", refresh);
+    };
+  }, [path, missing]);
+
+  // React does not reliably apply `volume`/`muted` as props, so drive the element directly.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = volume;
+    video.muted = muted;
+  }, [volume, muted, path, missing]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const tracks = captionTracks(video);
+    for (const track of tracks) track.mode = captions ? "showing" : "disabled";
+    if (captions && tracks.length === 0 && !captionWarned.current) {
+      captionWarned.current = true;
+      uiLog("warn", `captions on but no embedded subtitle tracks in ${path}`);
+    }
+    if (tracks.length > 0) captionWarned.current = false;
+  }, [captions, hasCaptions, path, missing]);
+
+  const noCaptions = !hasCaptions;
 
   return (
     <div className="tile">
       <div className="tile-header">
-        <button className="badge-button" title="Click to switch between self-teaching and masterclass" onClick={() => props.onToggleSource(path)}>
-          {source === "self" ? "Self" : "Masterclass"}
+        <button
+          className="badge-button"
+          title={`Label: ${label}. Click to cycle ${isPresetLabel(label) ? "Self ↔ Masterclass" : "back to Self"}; use ⋯ → Change label → Other… for custom text.`}
+          onClick={() => props.onCycleLabel(path)}
+        >
+          {label}
         </button>
-        <span className="tile-title" title={path}>
+        <span className="tile-subtitle dim" title={path}>
           {fileName}
         </span>
-        {isReference && <span className="badge dim">clock</span>}
+        {isReference && <span className="badge dim" title="This video drives the master clock">clock</span>}
         {!missing && !synced && <span className="badge low" title="Add the MP3s for this class so the video can be aligned">not synced</span>}
         {manual && (
           <span className="badge manual" title="Current track start was set in the alignment editor">
@@ -56,28 +131,89 @@ export function VideoTile(props: VideoTileProps) {
         )}
         {unmatched > 0 && <span className="badge low">{unmatched} track(s) unmatched</span>}
         <span className="spacer" />
-        {!missing && <button onClick={() => setMuted((m) => !m)}>{muted ? "Unmute" : "Mute"}</button>}
-        <button onClick={() => props.onRemove(path)} title="Remove from workspace">
-          ✕
-        </button>
+        {!missing && (
+          <button onClick={() => props.onAudio(path, { muted: !muted })} title={muted ? "Unmute this video" : "Mute this video"}>
+            {muted ? "Unmute" : "Mute"}
+          </button>
+        )}
+        <DropdownMenu
+          label="⋯"
+          title="Video actions"
+          align="end"
+          className="menu-trigger"
+          onOpenChange={(open) => {
+            if (!open) setDraftVolume(volume);
+          }}
+        >
+          <MenuSubmenu label="Change label">
+            <MenuRadioGroup value={presetLabel} onValueChange={(value) => props.onSetLabel(path, value)}>
+              {VIDEO_LABELS.map((preset) => (
+                <MenuRadioItem key={preset} value={preset}>
+                  {preset}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+            <MenuItem onSelect={() => props.onOpenLabelModal(path)}>Other…</MenuItem>
+          </MenuSubmenu>
+          <MenuItem disabled={isReference || missing} onSelect={() => props.onSetPrimary(path)}>
+            Set as Primary (clock)
+          </MenuItem>
+          <MenuSeparator />
+          <MenuSlider label="Volume" value={draftVolume} disabled={missing} onChange={setDraftVolume} onCommit={(value) => props.onAudio(path, { volume: value })} />
+          <MenuItem disabled={missing} onSelect={() => props.onAudio(path, { muted: !muted })}>
+            {muted ? "Unmute" : "Mute"}
+          </MenuItem>
+          <MenuItem
+            checked={captions}
+            disabled={noCaptions && !captions}
+            title={noCaptions ? "No captions in this file" : undefined}
+            onSelect={() => props.onCaptions(path, !captions)}
+          >
+            Show Closed Captions
+          </MenuItem>
+          <MenuSeparator />
+          {missing && <MenuItem onSelect={() => props.onSetFilePath(path)}>Set File Path…</MenuItem>}
+          <MenuItem onSelect={() => props.onRemove(path)}>Remove from workspace</MenuItem>
+        </DropdownMenu>
       </div>
       <div className="video-wrap">
         {missing ? (
-          <div className="video-note center">File not found:<br />{path}</div>
+          <div className="video-note center">
+            File not found:
+            <br />
+            {path}
+          </div>
         ) : (
           <video
             src={`lmplayer://local/${encodeURIComponent(path)}`}
-            ref={(el) => props.registerRef(path, el)}
-            muted={muted}
+            ref={setVideoRef}
             playsInline
             preload="auto"
-            onLoadedMetadata={(e) => props.onDuration(path, e.currentTarget.duration)}
-            onError={() => setPlayError(true)}
-            onLoadStart={() => setPlayError(false)}
+            onLoadedMetadata={(e) => {
+              const video = e.currentTarget;
+              props.onDuration(path, video.duration);
+              setHasCaptions(captionTracks(video).length > 0);
+              // Chromium demuxes containers it cannot decode (e.g. HEVC in a .MOV) without
+              // firing an error: `canplay` arrives, audio decodes, but the video track stays
+              // 0×0 and the element paints black. A video track that loads has a size.
+              if (video.videoWidth === 0) {
+                setProblem("no-picture");
+                uiLog("warn", `no picture for ${path} (unsupported video codec?)`);
+              }
+            }}
+            onError={() => {
+              setProblem("error");
+              uiLog("warn", `video error for ${path}`);
+            }}
+            onLoadStart={() => setProblem(null)}
           />
         )}
-        {playError && !missing && (
-          <div className="video-note center">This video can't be played here (unsupported codec?). Alignment still works if its audio decodes.</div>
+        {problem && !missing && (
+          <div className="video-note center">
+            {problem === "no-picture"
+              ? "No picture: this video's codec isn't supported by the player (e.g. HEVC/H.265). Alignment still works if its audio decodes."
+              : "This video can't be played here (unsupported codec?). Alignment still works if its audio decodes."}
+          </div>
         )}
         {missingTrack && !running && <div className="video-note">No alignment for this track in this video</div>}
         {analysis?.error && !running && <div className="video-note error">Analysis failed: {analysis.error}</div>}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { statusForConfidence } from "../../analyzer/status";
 import { fileNameOf } from "../../shared/files";
 import type { LrcCue, MatchReport, Track } from "../../shared/types";
@@ -6,8 +6,17 @@ import type { LrcCue, MatchReport, Track } from "../../shared/types";
 export interface VideoColumn {
   path: string;
   label: string;
+  fileName: string;
   report: MatchReport | null;
   running: boolean;
+}
+
+export interface Mp3ToggleState {
+  /** The active track has a playable MP3 and an alignment. */
+  available: boolean;
+  muted: boolean;
+  title: string;
+  onToggle: () => void;
 }
 
 interface ChoreographyTileProps {
@@ -29,6 +38,9 @@ interface ChoreographyTileProps {
   onRemoveFile: (path: string) => void;
   /** Jump to the track, or open its alignment editor when it is already active. */
   onTrackClick: (track: Track) => void;
+  /** Mute control and file menu for the single synced MP3 player. */
+  mp3Toggle: Mp3ToggleState;
+  mp3Menu: ReactNode;
 }
 
 function FileCell({ filePath, missing, onRemove }: { filePath: string | null; missing: Set<string>; onRemove: (p: string) => void }) {
@@ -72,6 +84,11 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
               ))}
           </select>
         )}
+        <span className="spacer" />
+        <button disabled={!props.mp3Toggle.available} title={props.mp3Toggle.title} onClick={props.mp3Toggle.onToggle}>
+          {props.mp3Toggle.muted ? "Unmute" : "Mute"}
+        </button>
+        {props.mp3Menu}
       </div>
       <div className="lrc-list" ref={listRef}>
         {cues.map((cue, index) => (
@@ -104,7 +121,7 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
                 <th>MP3</th>
                 <th>LRC</th>
                 {videos.map((v) => (
-                  <th key={v.path} title={v.path}>
+                  <th key={v.path} title={`${v.fileName}\n${v.path}`}>
                     {v.label}
                   </th>
                 ))}

@@ -69,6 +69,25 @@ export function isAligned(alignment: Alignment | null | undefined): alignment is
 }
 
 /**
+ * Carry the master clock across a reference-video switch: the current track's position in the
+ * old reference maps through the MP3 timeline onto the same track's start in the new reference.
+ * A missing track (or no alignment on either side) restarts at 0:00, since there is no shared
+ * timeline to translate through.
+ */
+export function remapMasterTime(
+  oldAlignment: Alignment | null | undefined,
+  masterSec: number,
+  newAlignment: Alignment | null | undefined,
+): number {
+  if (!isAligned(oldAlignment) || !isAligned(newAlignment)) return 0;
+  const oldTrack = findCurrentTrack(oldAlignment, masterSec);
+  if (oldTrack === null) return 0;
+  const newTrack = newAlignment.tracks.find((track) => track.trackKey === oldTrack.trackKey);
+  if (newTrack === undefined) return 0;
+  return Math.max(0, elementTimeForTrack(newTrack, mp3TimeForTrack(oldTrack, masterSec)));
+}
+
+/**
  * The session's master clock runs on the reference video's timeline. For any other video,
  * translate through the track's MP3 timeline: reference time → MP3 time → this video's time.
  * A video without alignment is not synchronized: it plays on the master clock as-is.

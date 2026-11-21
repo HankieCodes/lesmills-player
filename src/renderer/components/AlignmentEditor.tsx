@@ -1,3 +1,4 @@
+import { Dialog } from "@base-ui/react/dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { fileNameOf } from "../../shared/files";
@@ -340,11 +341,6 @@ export function AlignmentEditor(props: AlignmentEditorProps) {
     setPlayingPath((current) => (current === null ? videoPath : null));
   }, []);
 
-  // Move keyboard focus off the track link behind the modal and onto the dialog itself.
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
-
   // The track's MP3 length sets the ring's width.
   useEffect(() => {
     if (!track.mp3Path) return;
@@ -428,13 +424,9 @@ export function AlignmentEditor(props: AlignmentEditorProps) {
     activePath !== null && videos.some((v) => v.path === activePath) ? activePath : (videos[0]?.path ?? null);
 
   // Arrow keys nudge the active lane wherever focus is, and must not scroll or move focus
-  // between the modal's buttons. The app behind the modal is inert (see App).
+  // between the dialog's buttons. Base UI owns Escape, outside clicks and the focus trap.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (!saving) onClose();
-        return;
-      }
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
@@ -453,7 +445,7 @@ export function AlignmentEditor(props: AlignmentEditorProps) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [activeLanePath, axisDurationSec, durations, lanes, onClose, saving, setStart, videos]);
+  }, [activeLanePath, axisDurationSec, durations, lanes, saving, setStart, videos]);
 
   const edits: AlignmentEdit[] = Object.entries(lanes)
     .filter(([, lane]) => lane.dirty)
@@ -476,101 +468,103 @@ export function AlignmentEditor(props: AlignmentEditorProps) {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !saving && onClose()}>
-      <div
-        ref={dialogRef}
-        className="modal alignment-editor"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Fix alignment for track ${track.trackNo}`}
-        tabIndex={-1}
-      >
-        <div className="modal-header">
-          <div>
-            <h2>Fix alignment</h2>
-            <div className="hint">
-              Track {track.trackNo} – {track.label} · {track.mp3Path ? fileNameOf(track.mp3Path) : "no MP3"}
+    <Dialog.Root
+      open
+      disablePointerDismissal={saving}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop className="modal-backdrop" />
+        <Dialog.Viewport className="modal-viewport">
+          <Dialog.Popup className="modal alignment-editor" initialFocus={dialogRef} aria-label={`Fix alignment for track ${track.trackNo}`} tabIndex={-1}>
+            <div className="modal-header">
+              <div>
+                <Dialog.Title>Fix alignment</Dialog.Title>
+                <Dialog.Description className="hint">
+                  Track {track.trackNo} – {track.label} · {track.mp3Path ? fileNameOf(track.mp3Path) : "no MP3"}
+                </Dialog.Description>
+              </div>
+              <span className="spacer" />
+              <Dialog.Close disabled={saving} title="Close without saving">
+                Close
+              </Dialog.Close>
             </div>
-          </div>
-          <span className="spacer" />
-          <button onClick={onClose} disabled={saving} title="Close without saving">
-            ✕
-          </button>
-        </div>
-        <div className="modal-body">
-          <div className="align-previews">
-            {videos.map((video) => (
-              <VideoPreview
-                key={video.path}
-                video={{ ...video, durationSec: durations[video.path] || video.durationSec }}
-                startSec={lanes[video.path]?.startSec ?? 0}
-                playing={playingPath !== null}
-                lead={playingPath === video.path}
-                onDuration={setDuration}
-                onTogglePlay={togglePlayback}
-                onStop={stopPlayback}
-              />
-            ))}
-          </div>
-          <p className="hint align-help">
-            Play starts every preview; the others are muted and pausing returns them all to their start frames. Drag the highlighted span on
-            a video's timeline to move where this song starts; click the timeline to place it directly. The outlined lane takes the arrow
-            keys: 0.1 s, or 1 s with Shift.
-          </p>
-          <div className="align-timeline">
-            <div className="align-axis">
-              <span className="align-axis-label" />
-              <div className="align-axis-track">
-                {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
-                  <span key={fraction} className="align-tick" style={{ left: `${fraction * 100}%` }}>
-                    {clock(axisDurationSec * fraction)}
-                  </span>
+            <div className="modal-body">
+              <div className="align-previews">
+                {videos.map((video) => (
+                  <VideoPreview
+                    key={video.path}
+                    video={{ ...video, durationSec: durations[video.path] || video.durationSec }}
+                    startSec={lanes[video.path]?.startSec ?? 0}
+                    playing={playingPath !== null}
+                    lead={playingPath === video.path}
+                    onDuration={setDuration}
+                    onTogglePlay={togglePlayback}
+                    onStop={stopPlayback}
+                  />
                 ))}
               </div>
+              <p className="hint align-help">
+                Play starts every preview; the others are muted and pausing returns them all to their start frames. Drag the highlighted span on
+                a video's timeline to move where this song starts; click the timeline to place it directly. The outlined lane takes the arrow
+                keys: 0.1 s, or 1 s with Shift.
+              </p>
+              <div className="align-timeline">
+                <div className="align-axis">
+                  <span className="align-axis-label" />
+                  <div className="align-axis-track">
+                    {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
+                      <span key={fraction} className="align-tick" style={{ left: `${fraction * 100}%` }}>
+                        {clock(axisDurationSec * fraction)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {videos.map((video) => (
+                  <TimelineLane
+                    key={video.path}
+                    video={{ ...video, durationSec: durations[video.path] || video.durationSec }}
+                    lane={
+                      lanes[video.path] ?? {
+                        startSec: 0,
+                        baseStartSec: null,
+                        manual: false,
+                        method: null,
+                        confidence: null,
+                        aligned: false,
+                        dirty: false,
+                        cleared: false,
+                      }
+                    }
+                    axisDurationSec={axisDurationSec}
+                    mp3DurationSec={mp3DurationSec}
+                    active={activeLanePath === video.path}
+                    onActivate={setActivePath}
+                    onStart={setStart}
+                    onReset={resetLane}
+                  />
+                ))}
+              </div>
+              {mp3DurationSec === 0 && <p className="hint">Reading the MP3 length to size the aligned span…</p>}
+              {error && <p className="video-note error">{error}</p>}
             </div>
-            {videos.map((video) => (
-              <TimelineLane
-                key={video.path}
-                video={{ ...video, durationSec: durations[video.path] || video.durationSec }}
-                lane={
-                  lanes[video.path] ?? {
-                    startSec: 0,
-                    baseStartSec: null,
-                    manual: false,
-                    method: null,
-                    confidence: null,
-                    aligned: false,
-                    dirty: false,
-                    cleared: false,
-                  }
-                }
-                axisDurationSec={axisDurationSec}
-                mp3DurationSec={mp3DurationSec}
-                active={activeLanePath === video.path}
-                onActivate={setActivePath}
-                onStart={setStart}
-                onReset={resetLane}
-              />
-            ))}
-          </div>
-          {mp3DurationSec === 0 && <p className="hint">Reading the MP3 length to size the aligned span…</p>}
-          {error && <p className="video-note error">{error}</p>}
-        </div>
-        <div className="modal-footer">
-          <span className="hint">
-            {edits.length === 0
-              ? "Nothing changed."
-              : `${edits.length} video(s) will be reanalyzed from the chosen start −10 s to +5 s past the song's length.`}
-          </span>
-          <span className="spacer" />
-          <button onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
-          <button className="primary" onClick={() => void save()} disabled={saving || edits.length === 0}>
-            {saving ? "Reanalyzing…" : "Save & reanalyze"}
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="modal-footer">
+              <span className="hint">
+                {edits.length === 0
+                  ? "Nothing changed."
+                  : `${edits.length} video(s) will be reanalyzed from the chosen start −10 s to +5 s past the song's length.`}
+              </span>
+              <span className="spacer" />
+              <Dialog.Close disabled={saving}>Cancel</Dialog.Close>
+              <button className="primary" onClick={() => void save()} disabled={saving || edits.length === 0}>
+                {saving ? "Reanalyzing…" : "Save & reanalyze"}
+              </button>
+            </div>
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

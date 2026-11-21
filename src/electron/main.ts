@@ -3,8 +3,8 @@ import { createReadStream, promises as fs } from "fs";
 import * as path from "path";
 import { Readable } from "stream";
 import { Analyzer, type AnalyzeInput } from "../analyzer/analyzer";
-import { clearCache, getCacheDir, readJson, writeJson } from "../cache/cache";
-import { AUDIO_EXTENSIONS, LRC_EXTENSIONS, VIDEO_EXTENSIONS } from "../shared/files";
+import { clearCache, getCacheDir, readJson, setCacheLogger, writeJson } from "../cache/cache";
+import { AUDIO_EXTENSIONS, LRC_EXTENSIONS, VIDEO_EXTENSIONS, type FileKind } from "../shared/files";
 import { parseWorkspace } from "../shared/workspace";
 import type { GuidedAlignInput, WorkspaceFile } from "../shared/types";
 import { log, logPath } from "./log";
@@ -33,11 +33,18 @@ function getAnalyzer(): Analyzer {
     fpcalcPath: binaryPath("fpcalc"),
     cacheDir: getCacheDir(app.getPath("userData")),
     onProgress: (progress) => mainWindow?.webContents.send("lmplayer:analyze-progress", progress),
+    onLog: log,
   });
   return analyzer;
 }
 
 const workingWorkspacePath = () => path.join(app.getPath("userData"), "workspace.json");
+
+/** One-line workspace counts for the log, including the clock when one is set. */
+function workspaceSummary(workspace: WorkspaceFile): string {
+  const clock = workspace.primaryVideoPath ? ` primary=${workspace.primaryVideoPath}` : " primary=none";
+  return `videos=${workspace.videos.length} mp3s=${workspace.mp3s.length} lrcs=${workspace.lrcs.length} pairs=${workspace.trackPairs.length}${clock}`;
+}
 
 const dotless = (extensions: string[]) => extensions.map((e) => e.slice(1));
 const WORKSPACE_FILTER = { name: "Les Mills Player workspace", extensions: ["json"] };
@@ -58,6 +65,7 @@ function registerMediaProtocol(): void {
       return new Response("Bad request", { status: 400 });
     }
     if (url.host !== "local" || !MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+      log("warn", `media: forbidden ${request.url}`);
       return new Response("Forbidden", { status: 403 });
     }
 
@@ -67,9 +75,13 @@ function registerMediaProtocol(): void {
     let size: number;
     try {
       const stat = await fs.stat(filePath);
-      if (!stat.isFile()) return new Response("Not found", { status: 404 });
+      if (!stat.isFile()) {
+        log("warn", `media: not a file ${filePath}`);
+        return new Response("Not found", { status: 404 });
+      }
       size = stat.size;
-    } catch {
+    } catch (error) {
+      log("warn", `media: stat/404 ${filePath}`, error);
       return new Response("Not found", { status: 404 });
     }
 
@@ -81,6 +93,7 @@ function registerMediaProtocol(): void {
     const range = parseByteRange(request.headers.get("range"), size);
 
     if (range.kind === "unsatisfiable") {
+      log("warn", `media: unsatisfiable range for ${filePath} (size ${size})`);
       headers.set("Content-Range", `bytes */${size}`);
       return new Response(null, { status: 416, headers });
     }
@@ -168,9 +181,32 @@ function registerIpc(): void {
     return result.canceled ? [] : result.filePaths;
   });
 
+  ipcMain.handle("lmplayer:pickFile", async (_event, kind: FileKind) => {
+    const extensions = kind === "video" ? VIDEO_EXTENSIONS : kind === "mp3" ? AUDIO_EXTENSIONS : LRC_EXTENSIONS;
+    const title = kind === "video" ? "Choose a video" : kind === "mp3" ? "Choose an MP3" : "Choose an LRC file";
+    const options: Electron.OpenDialogOptions = {
+      title,
+      properties: ["openFile"],
+      filters: [{ name: dotless(extensions).map((e) => `.${e}`).join(" "), extensions: dotless(extensions) }, { name: "All files", extensions: ["*"] }],
+    };
+    const result = await dialogFor((parent) => (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)));
+    const picked = result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+    log("info", `pickFile ${kind}: ${picked ?? "canceled"}`);
+    return picked;
+  });
+
   ipcMain.handle("lmplayer:exists", async (_event, paths: string[]) => {
     const entries = await Promise.all(
-      paths.map(async (p) => [p, await fs.access(p).then(() => true, () => false)] as const),
+      paths.map(async (p) => [
+        p,
+        await fs.access(p).then(
+          () => true,
+          (error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") log("error", `exists check failed for ${p}`, error);
+            return false;
+          },
+        ),
+      ] as const),
     );
     return Object.fromEntries(entries);
   });
@@ -194,16 +230,48 @@ function registerIpc(): void {
     return enqueue("guided alignment failed", () => getAnalyzer().alignTrackNear(input));
   });
 
-  ipcMain.handle("lmplayer:workspace:load", async () => parseWorkspace(await readJson<unknown>(workingWorkspacePath())));
-  ipcMain.handle("lmplayer:workspace:save", (_event, workspace: WorkspaceFile) => writeJson(workingWorkspacePath(), workspace));
+  ipcMain.handle("lmplayer:workspace:load", async () => {
+    const filePath = workingWorkspacePath();
+    const raw = await readJson<unknown>(filePath);
+    if (raw === null) {
+      log("info", `workspace: none at ${filePath}`);
+      return null;
+    }
+    const workspace = parseWorkspace(raw);
+    if (workspace === null) {
+      log("warn", `workspace: unsupported or invalid file ignored ${filePath}`);
+      return null;
+    }
+    if (typeof (raw as Record<string, unknown>).primaryVideoPath === "string" && workspace.primaryVideoPath === null) {
+      log("warn", `workspace: primary clock was invalid, falling back to the first video (${filePath})`);
+    }
+    log("info", `workspace: loaded ${workspaceSummary(workspace)} from ${filePath}`);
+    return workspace;
+  });
+
+  ipcMain.handle("lmplayer:workspace:save", async (_event, workspace: WorkspaceFile) => {
+    try {
+      await writeJson(workingWorkspacePath(), workspace);
+      log("info", `workspace: saved ${workspaceSummary(workspace)}`);
+    } catch (error) {
+      log("error", "workspace: save failed", error);
+      throw error;
+    }
+  });
 
   ipcMain.handle("lmplayer:workspace:open", async () => {
     const options: Electron.OpenDialogOptions = { title: "Open workspace", properties: ["openFile"], filters: [WORKSPACE_FILTER] };
     const result = await dialogFor((parent) => (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)));
     if (result.canceled || result.filePaths.length === 0) return null;
-    const workspace = parseWorkspace(await readJson<unknown>(result.filePaths[0]));
-    if (workspace === null) throw new Error(`${path.basename(result.filePaths[0])} is not an Les Mills Player workspace file.`);
-    return { path: result.filePaths[0], workspace };
+    const filePath = result.filePaths[0];
+    const raw = await readJson<unknown>(filePath);
+    const workspace = parseWorkspace(raw);
+    if (workspace === null) {
+      log("warn", `workspace: open rejected ${filePath}`);
+      throw new Error(`${path.basename(filePath)} is not an Les Mills Player workspace file.`);
+    }
+    log("info", `workspace: open ${filePath} (${workspaceSummary(workspace)})`);
+    return { path: filePath, workspace };
   });
 
   ipcMain.handle("lmplayer:workspace:saveAs", async (_event, workspace: WorkspaceFile) => {
@@ -214,19 +282,31 @@ function registerIpc(): void {
     };
     const result = await dialogFor((parent) => (parent ? dialog.showSaveDialog(parent, options) : dialog.showSaveDialog(options)));
     if (result.canceled || !result.filePath) return null;
-    await writeJson(result.filePath, workspace);
+    try {
+      await writeJson(result.filePath, workspace);
+      log("info", `workspace: save copy ${result.filePath} (${workspaceSummary(workspace)})`);
+    } catch (error) {
+      log("error", `workspace: save copy failed ${result.filePath}`, error);
+      throw error;
+    }
     return result.filePath;
   });
 
-  ipcMain.handle("lmplayer:cache:clear", () => clearCache(getCacheDir(app.getPath("userData"))));
+  ipcMain.handle("lmplayer:cache:clear", async () => {
+    const dir = getCacheDir(app.getPath("userData"));
+    await clearCache(dir);
+    log("info", `cache cleared ${dir}`);
+  });
 }
 
 process.on("uncaughtException", (error) => log("error", "uncaughtException", error));
 process.on("unhandledRejection", (reason) => log("error", "unhandledRejection", reason));
 
 void app.whenReady().then(() => {
+  const userData = app.getPath("userData");
+  setCacheLogger(log);
   log("info", `Les Mills Player ${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
-  log("info", `packaged=${app.isPackaged} resources=${process.resourcesPath} log=${logPath()}`);
+  log("info", `packaged=${app.isPackaged} resources=${process.resourcesPath} userData=${userData} cache=${getCacheDir(userData)} log=${logPath()}`);
   registerMediaProtocol();
   registerIpc();
   createWindow();

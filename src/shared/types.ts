@@ -1,5 +1,3 @@
-export type VideoSource = "self" | "masterclass";
-
 export type AlignmentMethod = "chromaprint" | "cross-correlation" | "manual";
 
 export type MatchStatus = "ok" | "low" | "unmatched";
@@ -72,6 +70,13 @@ export interface ParsedLrc {
   durationSec: number;
 }
 
+/** What the app got back for an LRC file; `null` from the IPC means it could not be read. */
+export interface LrcLoadResult {
+  lrc: ParsedLrc;
+  /** Set when the file parsed but contains no cues. */
+  warning: string | null;
+}
+
 /** What the analyzer needs to know about a track: only the MP3 takes part in alignment. */
 export interface AnalyzeTrackInput {
   trackKey: string;
@@ -132,12 +137,60 @@ export interface GuidedAlignmentResult {
   reason: string;
 }
 
+/** A manual MP3↔LRC association for files whose names do not pair up automatically. */
+export interface TrackPair {
+  mp3Path: string;
+  lrcPath: string;
+}
+
+/** Preset video labels, assigned in rotation when a video is added. Any text is accepted too. */
+export const VIDEO_LABELS = ["Self", "Masterclass"] as const;
+
+export type VideoLabel = (typeof VIDEO_LABELS)[number];
+
+/** One video in the workspace; its label is the only video identity (no type field). */
+export interface VideoEntry {
+  path: string;
+  /** Always present: a preset label or custom text. */
+  label: string;
+  /** 0..1, default 1. */
+  volume?: number;
+  /** Default: false for the first video, true for later ones. */
+  muted?: boolean;
+  /** Show the file's embedded subtitle tracks; default false. */
+  captions?: boolean;
+}
+
+/** Volume/mute for the single synced MP3 player (which swaps between track files). */
+export interface Mp3AudioSettings {
+  /** 0..1. */
+  volume: number;
+  /** Default true (opt-in audio). */
+  muted: boolean;
+}
+
+/** Keeps a track's identity when "Set File Path" swaps in a differently named file. */
+export interface TrackIdentity {
+  path: string;
+  /** Original normalized stem key. */
+  key: string;
+  /** Original display label / track number. */
+  label: string;
+}
+
 /** The workspace JSON file: just the files the user added. Everything else is derived. */
 export interface WorkspaceFile {
-  version: 2;
-  videos: Array<{ path: string; source: VideoSource }>;
+  version: 3;
+  /** The "clock" video; null means the first non-missing video. */
+  primaryVideoPath: string | null;
+  videos: VideoEntry[];
   mp3s: string[];
   lrcs: string[];
+  /** Manual pairings that override pairing by file name. */
+  trackPairs: TrackPair[];
+  trackIdentities: TrackIdentity[];
+  /** One setting for the shared MP3 layer, independent of the active track. */
+  mp3Audio: Mp3AudioSettings;
   /** Corrections from the alignment editor; reapplied on every analysis. */
   manualAlignments: ManualAlignment[];
 }

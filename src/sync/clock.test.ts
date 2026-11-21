@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elementTimeForTrack, findCurrentTrack, mp3TimeForTrack, planSync, targetForTile } from "./clock";
+import { elementTimeForTrack, findCurrentTrack, mp3TimeForTrack, planSync, remapMasterTime, targetForTile } from "./clock";
 import type { Alignment, AlignmentTrack } from "../shared/types";
 
 function track(trackNo: number, videoStartSec: number): AlignmentTrack {
@@ -70,6 +70,24 @@ describe("targetForTile", () => {
     expect(targetForTile(self, none, 100, false)).toMatchObject({ targetSec: 100, synced: false });
     expect(targetForTile(none, master, 100, false)).toMatchObject({ targetSec: 100, synced: false });
     expect(targetForTile(null, null, 7, true)).toMatchObject({ targetSec: 7, synced: false, trackKey: null });
+  });
+});
+
+describe("remapMasterTime", () => {
+  const oldRef = alignment([track(1, 60), track(2, 400)]);
+  const newRef = alignment([track(1, 10), track(2, 350)]);
+
+  it("carries the master time through the MP3 timeline to the new reference", () => {
+    // 110 s in the old reference = 50 s into t1 = 60 s in the new reference.
+    expect(remapMasterTime(oldRef, 110, newRef)).toBeCloseTo(60);
+    expect(remapMasterTime(oldRef, 410, newRef)).toBeCloseTo(360);
+  });
+
+  it("starts at 0 when the track is missing or an alignment is absent", () => {
+    expect(remapMasterTime(oldRef, 110, alignment([track(2, 350)]))).toBe(0);
+    expect(remapMasterTime(oldRef, 10, newRef)).toBe(0);
+    expect(remapMasterTime(null, 110, newRef)).toBe(0);
+    expect(remapMasterTime(oldRef, 110, null)).toBe(0);
   });
 });
 

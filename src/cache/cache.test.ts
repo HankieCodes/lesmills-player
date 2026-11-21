@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { afterEach, describe, expect, it } from "vitest";
-import { cachedSha256, readMatch, sha256File, writeMatch } from "./cache";
+import { cachedSha256, readJson, readMatch, sha256File, writeJson, writeMatch } from "./cache";
 
 const dirs: string[] = [];
 function tmp(): string {
@@ -28,6 +28,28 @@ describe("cache", () => {
 
   it("rejects keys that are not digests", () => {
     expect(() => readMatch("../x", SHA_B, "0.3.0", tmp())).toThrow(/Unsafe/);
+  });
+
+  it("serializes concurrent writes to one target and leaves valid JSON", async () => {
+    const file = path.join(tmp(), "data.json");
+    await expect(
+      Promise.all(Array.from({ length: 20 }, (_, i) => writeJson(file, { index: i, values: Array.from({ length: 100 }, () => i) }))),
+    ).resolves.toHaveLength(20);
+    expect((await readJson<{ index: number }>(file))?.index).toBe(19);
+    expect(fs.readdirSync(path.dirname(file)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("hashes many files concurrently and reuses their digests", async () => {
+    const dir = tmp();
+    const files = Array.from({ length: 10 }, (_, i) => {
+      const file = path.join(dir, `f${i}.bin`);
+      fs.writeFileSync(file, `content ${i}`);
+      return file;
+    });
+    const digests = await Promise.all(files.map((file) => cachedSha256(file, dir)));
+    expect(digests).toEqual(await Promise.all(files.map(sha256File)));
+    expect(new Set(digests).size).toBe(10);
+    expect(await Promise.all(files.map((file) => cachedSha256(file, dir)))).toEqual(digests);
   });
 
   it("hashes a file once and reuses the remembered digest until it changes", async () => {
