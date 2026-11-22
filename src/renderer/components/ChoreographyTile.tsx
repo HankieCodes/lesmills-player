@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { statusForConfidence } from "../../analyzer/status";
 import { fileNameOf } from "../../shared/files";
-import { orderTracksByVideoStart } from "../../shared/tracks";
-import type { Alignment, LrcCue, MatchReport, Track } from "../../shared/types";
+import type { LrcCue, MatchReport, Track } from "../../shared/types";
 
 export interface VideoColumn {
   path: string;
@@ -29,9 +28,8 @@ interface ChoreographyTileProps {
   activeIndex: number;
   loopIndex: number | null;
   onCueClick: (cue: LrcCue) => void;
+  /** Tracks in table order (primary video start). */
   tracks: Track[];
-  /** Primary video's alignment: orders the table rows by where each track appears in it. */
-  primaryAlignment: Alignment | null;
   missing: Set<string>;
   videos: VideoColumn[];
   /** Key of the track the master clock is currently inside. */
@@ -63,7 +61,6 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
   const { cues, activeIndex, loopIndex, tracks, missing, videos } = props;
   const listRef = useRef<HTMLDivElement>(null);
   const isLinked = (track: Track) => track.mp3Path !== null && !missing.has(track.mp3Path);
-  const orderedTracks = useMemo(() => orderTracksByVideoStart(tracks, props.primaryAlignment), [tracks, props.primaryAlignment]);
 
   useEffect(() => {
     const container = listRef.current;
@@ -131,7 +128,7 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
               </tr>
             </thead>
             <tbody>
-              {orderedTracks.map((t) => (
+              {tracks.map((t) => (
                 <tr key={t.key}>
                   <td className="name" title={t.label}>
                     {isLinked(t) ? (

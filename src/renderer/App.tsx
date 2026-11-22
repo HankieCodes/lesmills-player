@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { classifyFile, fileNameOf, VIDEO_EXTENSIONS } from "../shared/files";
 import { runOnce } from "../shared/once";
-import { buildTracks } from "../shared/tracks";
+import { buildTracks, orderTracksByVideoStart } from "../shared/tracks";
 import {
   addPaths,
   cycleVideoLabel,
@@ -142,6 +142,7 @@ export function App() {
   );
   const reference = videos.find((v) => v.path === workspace.primaryVideoPath && !v.missing) ?? videos.find((v) => !v.missing) ?? null;
   const refAlignment = reference?.alignment ?? null;
+  const orderedTracks = useMemo(() => orderTracksByVideoStart(tracks, refAlignment), [tracks, refAlignment]);
   const durationSec = (reference && durations[reference.path]) || refAlignment?.video.durationSec || 0;
   const playableCount = videos.filter((v) => !v.missing).length;
 
@@ -753,18 +754,25 @@ export function App() {
   const refAlignTrack = refAlignment && refTarget.trackKey ? refAlignment.tracks.find((t) => t.trackKey === refTarget.trackKey) : undefined;
   const previewTrack = tracks.find((t) => t.key === previewKey && t.lrcPath) ?? tracks.find((t) => t.lrcPath) ?? null;
   const activeTrack = synced ? (tracks.find((t) => t.key === refTarget.trackKey) ?? null) : previewTrack;
+  const jumpableTrackKeys = useMemo(() => new Set(refAlignment?.tracks.map((t) => t.trackKey) ?? []), [refAlignment]);
+  const jumpToTrack = useCallback(
+    (track: Track) => {
+      const aligned = refAlignment?.tracks.find((t) => t.trackKey === track.key);
+      if (aligned) seek(aligned.videoStartSec);
+    },
+    [refAlignment, seek],
+  );
   const handleTrackClick = useCallback(
     (track: Track) => {
       if (track.key === activeTrack?.key) {
         openAlignmentEditor(track);
         return;
       }
-      const aligned = refAlignment?.tracks.find((t) => t.trackKey === track.key);
       // A track with no start yet cannot be jumped to; go straight to correcting it.
-      if (aligned) seek(aligned.videoStartSec);
+      if (jumpableTrackKeys.has(track.key)) jumpToTrack(track);
       else openAlignmentEditor(track);
     },
-    [activeTrack, refAlignment, seek, openAlignmentEditor],
+    [activeTrack, jumpableTrackKeys, jumpToTrack, openAlignmentEditor],
   );
   const mp3Time = synced ? refTarget.mp3TimeSec : playableCount > 0 ? timeSec : null;
   const activeLrc = activeTrack?.lrcPath ? lrcs[activeTrack.lrcPath] : undefined;
@@ -897,10 +905,10 @@ export function App() {
 
   // Detached files are linked from the choreography menu: LRC → MP3 or MP3 → LRC.
   const unpairedMp3s = useMemo(
-    () => tracks.filter((t) => t.mp3Path !== null && t.lrcPath === null && !missing.has(t.mp3Path)),
-    [tracks, missing],
+    () => orderedTracks.filter((t) => t.mp3Path !== null && t.lrcPath === null && !missing.has(t.mp3Path)),
+    [orderedTracks, missing],
   );
-  const unpairedLrcs = useMemo(() => tracks.filter((t) => t.lrcPath !== null && t.mp3Path === null), [tracks]);
+  const unpairedLrcs = useMemo(() => orderedTracks.filter((t) => t.lrcPath !== null && t.mp3Path === null), [orderedTracks]);
   const linkTracks = useCallback(
     (track: Track, candidate: Track) => {
       const lrcPath = track.lrcPath ?? candidate.lrcPath;
@@ -914,8 +922,9 @@ export function App() {
   );
 
   const labelVideo = labelModalPath ? (videos.find((v) => v.path === labelModalPath) ?? null) : null;
-  const gridColumns = Math.min(videos.length + 1, 3);
   const isEmpty = videos.length === 0 && tracks.length === 0;
+  const showChoreography = !isEmpty;
+  const videoColumns = Math.max(1, Math.min(videos.length, 2));
 
   return (
     <div
@@ -953,7 +962,10 @@ export function App() {
           {message}
         </div>
       )}
-      <main className="workspace" style={{ ["--cols" as string]: gridColumns }}>
+      <main
+        className={`workspace${showChoreography ? " with-choreography" : ""}`}
+        style={{ ["--video-cols" as string]: videoColumns }}
+      >
         {isEmpty && (
           <div className="empty">
             <h2>Drop files here</h2>
@@ -966,41 +978,43 @@ export function App() {
             </button>
           </div>
         )}
-        {videos.map((v) => {
-          const target = targetForTile(refAlignment, v.alignment, timeSec, v === reference);
-          const trackAlignment = v.alignment?.tracks.find((t) => t.trackKey === target.trackKey);
-          return (
-            <VideoTile
-              key={v.path}
-              path={v.path}
-              fileName={v.fileName}
-              label={v.label}
-              missing={v.missing}
-              isReference={v === reference}
-              volume={v.volume ?? 1}
-              muted={v.muted ?? false}
-              captions={v.captions ?? false}
-              caption={captions[v.path] ?? null}
-              analysis={v.analysis}
-              synced={target.synced}
-              confidence={trackAlignment?.confidence ?? null}
-              manual={trackAlignment?.manual === true}
-              missingTrack={target.synced && target.trackKey !== null && target.targetSec === null}
-              report={v.analysis?.report ?? null}
-              registerRef={registerRef}
-              onDuration={onDuration}
-              onCycleLabel={cycleLabel}
-              onSetLabel={setLabel}
-              onOpenLabelModal={setLabelModalPath}
-              onSetPrimary={setPrimary}
-              onAudio={setVideoSound}
-              onCaptions={toggleCaptions}
-              onSetFilePath={(path) => void replaceVideoFile(path)}
-              onRemove={removeFile}
-            />
-          );
-        })}
-        {!isEmpty && (
+        <div className="video-grid">
+          {videos.map((v) => {
+            const target = targetForTile(refAlignment, v.alignment, timeSec, v === reference);
+            const trackAlignment = v.alignment?.tracks.find((t) => t.trackKey === target.trackKey);
+            return (
+              <VideoTile
+                key={v.path}
+                path={v.path}
+                fileName={v.fileName}
+                label={v.label}
+                missing={v.missing}
+                isReference={v === reference}
+                volume={v.volume ?? 1}
+                muted={v.muted ?? false}
+                captions={v.captions ?? false}
+                caption={captions[v.path] ?? null}
+                analysis={v.analysis}
+                synced={target.synced}
+                confidence={trackAlignment?.confidence ?? null}
+                manual={trackAlignment?.manual === true}
+                missingTrack={target.synced && target.trackKey !== null && target.targetSec === null}
+                report={v.analysis?.report ?? null}
+                registerRef={registerRef}
+                onDuration={onDuration}
+                onCycleLabel={cycleLabel}
+                onSetLabel={setLabel}
+                onOpenLabelModal={setLabelModalPath}
+                onSetPrimary={setPrimary}
+                onAudio={setVideoSound}
+                onCaptions={toggleCaptions}
+                onSetFilePath={(path) => void replaceVideoFile(path)}
+                onRemove={removeFile}
+              />
+            );
+          })}
+        </div>
+        {showChoreography && (
           <ChoreographyTile
             title={activeTrack ? `${synced ? "" : "Preview: "}${activeTrack.label}` : "Choreography"}
             notSyncedNote={!synced && playableCount > 0 ? "not synced – follows video time" : null}
@@ -1008,8 +1022,7 @@ export function App() {
             activeIndex={activeIndex}
             loopIndex={loop && loop.trackKey === (activeTrack?.key ?? null) ? loop.cueIndex : null}
             onCueClick={(cue) => seek(masterTimeForMp3(cue.timeSec))}
-            tracks={tracks}
-            primaryAlignment={refAlignment}
+            tracks={orderedTracks}
             missing={missing}
             videos={columns}
             activeKey={activeTrack?.key ?? null}
@@ -1020,9 +1033,12 @@ export function App() {
             mp3Toggle={mp3Toggle}
             mp3Menu={
               <Mp3Menu
-                tracks={tracks}
+                tracks={orderedTracks}
                 missing={missing}
                 activeKey={mp3Track?.key ?? null}
+                jumpableKeys={jumpableTrackKeys}
+                onJumpToTrack={jumpToTrack}
+                onFixAlignment={openAlignmentEditor}
                 audio={workspace.mp3Audio}
                 onSetAudio={setMp3Sound}
                 unpairedMp3s={unpairedMp3s}

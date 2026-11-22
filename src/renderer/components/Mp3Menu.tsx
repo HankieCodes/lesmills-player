@@ -7,6 +7,10 @@ interface Mp3MenuProps {
   tracks: Track[];
   missing: Set<string>;
   activeKey: string | null;
+  /** Tracks with a start on the primary video; the others cannot be jumped to. */
+  jumpableKeys: Set<string>;
+  onJumpToTrack: (track: Track) => void;
+  onFixAlignment: (track: Track) => void;
   /** One setting for the shared MP3 player, not one per track. */
   audio: Mp3AudioSettings;
   onSetAudio: (audio: { volume?: number; muted?: boolean }) => void;
@@ -55,6 +59,9 @@ function TrackMenu({
   track,
   missing,
   isActive,
+  jumpableKeys,
+  onJumpToTrack,
+  onFixAlignment,
   unpairedMp3s,
   unpairedLrcs,
   onLink,
@@ -64,6 +71,9 @@ function TrackMenu({
   track: Track;
   missing: Set<string>;
   isActive: boolean;
+  jumpableKeys: Set<string>;
+  onJumpToTrack: Mp3MenuProps["onJumpToTrack"];
+  onFixAlignment: Mp3MenuProps["onFixAlignment"];
   unpairedMp3s: Track[];
   unpairedLrcs: Track[];
   onLink: Mp3MenuProps["onLink"];
@@ -71,6 +81,8 @@ function TrackMenu({
   onRemoveTrack: Mp3MenuProps["onRemoveTrack"];
 }) {
   const state = track.mp3Path === null ? "no MP3" : track.lrcPath === null ? "no LRC" : isActive ? "active" : "";
+  const canJump = jumpableKeys.has(track.key);
+  const canFix = track.mp3Path !== null && !missing.has(track.mp3Path);
 
   return (
     <MenuSubmenu
@@ -83,6 +95,21 @@ function TrackMenu({
         </span>
       }
     >
+      <MenuItem
+        disabled={!canJump}
+        title={canJump ? "Seek all videos to this track's start in the primary video" : "No start in the primary video yet"}
+        onSelect={() => onJumpToTrack(track)}
+      >
+        Jump to track
+      </MenuItem>
+      <MenuItem
+        disabled={!canFix}
+        title={canFix ? "Correct this track's start in the alignment editor" : "A playable MP3 is needed to fix alignment"}
+        onSelect={() => onFixAlignment(track)}
+      >
+        Fix alignment
+      </MenuItem>
+      {(canJump || canFix) && <MenuSeparator />}
       {track.lrcPath !== null && track.mp3Path === null && (
         <LinkMenu label="Link to MP3" candidates={unpairedMp3s} kind="mp3" onLink={(candidate) => onLink(track, candidate)} />
       )}
@@ -103,7 +130,8 @@ function TrackMenu({
 
 /** Choreography header menu: shared audio, one entry per track, plus Remove all. */
 export function Mp3Menu(props: Mp3MenuProps) {
-  const { tracks, missing, activeKey, audio, unpairedMp3s, unpairedLrcs, onLink, onSetAudio, onRemoveAll } = props;
+  const { tracks, missing, activeKey, jumpableKeys, onJumpToTrack, onFixAlignment, audio, unpairedMp3s, unpairedLrcs, onLink, onSetAudio, onRemoveAll } =
+    props;
   const [draft, setDraft] = useState(audio.volume);
   useEffect(() => setDraft(audio.volume), [audio.volume]);
 
@@ -134,6 +162,9 @@ export function Mp3Menu(props: Mp3MenuProps) {
           track={track}
           missing={missing}
           isActive={track.key === activeKey}
+          jumpableKeys={jumpableKeys}
+          onJumpToTrack={onJumpToTrack}
+          onFixAlignment={onFixAlignment}
           unpairedMp3s={unpairedMp3s}
           unpairedLrcs={unpairedLrcs}
           onLink={onLink}
