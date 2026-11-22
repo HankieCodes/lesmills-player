@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crossCorrelation, FP_ITEM_SEC, hammingDistance, matchFingerprintSeries, popcount32 } from "./align";
+import { crossCorrelation, FP_ITEM_SEC, hammingDistance, isFingerprintMatch, matchFingerprintSeries, popcount32, RANDOM_BER } from "./align";
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -66,6 +66,20 @@ describe("matchFingerprintSeries", () => {
     const track = randomSeries(500, 12345);
     const match = matchFingerprintSeries(video, track);
     expect(match === null || match.confidence < 0.3).toBe(true);
+  });
+});
+
+describe("isFingerprintMatch", () => {
+  const hit = (bitErrorRate: number) => ({ offsetSec: 0, confidence: 0.5, bitErrorRate, method: "chromaprint" as const });
+
+  it("rejects misses and overlaps indistinguishable from random audio", () => {
+    expect(isFingerprintMatch(null)).toBe(false);
+    expect(isFingerprintMatch(hit(RANDOM_BER))).toBe(false);
+    expect(isFingerprintMatch(hit(0.49))).toBe(false);
+  });
+
+  it("keeps overlaps clearly better than random", () => {
+    expect(isFingerprintMatch(hit(0.35))).toBe(true);
   });
 });
 

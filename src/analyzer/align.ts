@@ -11,6 +11,14 @@ export interface FingerprintMatch {
   method: "chromaprint";
 }
 
+/** At or above this bit-error rate the overlap is indistinguishable from unrelated audio. */
+export const RANDOM_BER = 0.46;
+
+/** A fingerprint hit is only usable when its overlap is clearly better than random. */
+export function isFingerprintMatch(match: FingerprintMatch | null): match is FingerprintMatch {
+  return match !== null && match.bitErrorRate < RANDOM_BER;
+}
+
 export interface CorrelationMatch {
   offsetSec: number;
   confidence: number;

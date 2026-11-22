@@ -1,7 +1,8 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { statusForConfidence } from "../../analyzer/status";
 import { fileNameOf } from "../../shared/files";
-import type { LrcCue, MatchReport, Track } from "../../shared/types";
+import { orderTracksByVideoStart } from "../../shared/tracks";
+import type { Alignment, LrcCue, MatchReport, Track } from "../../shared/types";
 
 export interface VideoColumn {
   path: string;
@@ -29,6 +30,8 @@ interface ChoreographyTileProps {
   loopIndex: number | null;
   onCueClick: (cue: LrcCue) => void;
   tracks: Track[];
+  /** Primary video's alignment: orders the table rows by where each track appears in it. */
+  primaryAlignment: Alignment | null;
   missing: Set<string>;
   videos: VideoColumn[];
   /** Key of the track the master clock is currently inside. */
@@ -60,6 +63,7 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
   const { cues, activeIndex, loopIndex, tracks, missing, videos } = props;
   const listRef = useRef<HTMLDivElement>(null);
   const isLinked = (track: Track) => track.mp3Path !== null && !missing.has(track.mp3Path);
+  const orderedTracks = useMemo(() => orderTracksByVideoStart(tracks, props.primaryAlignment), [tracks, props.primaryAlignment]);
 
   useEffect(() => {
     const container = listRef.current;
@@ -79,7 +83,7 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
               .filter((t) => t.lrcPath)
               .map((t) => (
                 <option key={t.key} value={t.key}>
-                  {t.trackNo}. {t.label}
+                  {t.label}
                 </option>
               ))}
           </select>
@@ -116,7 +120,6 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
           <table>
             <thead>
               <tr>
-                <th>#</th>
                 <th>Track</th>
                 <th>MP3</th>
                 <th>LRC</th>
@@ -128,9 +131,8 @@ export function ChoreographyTile(props: ChoreographyTileProps) {
               </tr>
             </thead>
             <tbody>
-              {tracks.map((t) => (
+              {orderedTracks.map((t) => (
                 <tr key={t.key}>
-                  <td>{t.trackNo}</td>
                   <td className="name" title={t.label}>
                     {isLinked(t) ? (
                       <button

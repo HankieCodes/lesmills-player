@@ -478,12 +478,12 @@ export function AlignmentEditor(props: AlignmentEditorProps) {
       <Dialog.Portal>
         <Dialog.Backdrop className="modal-backdrop" />
         <Dialog.Viewport className="modal-viewport">
-          <Dialog.Popup className="modal alignment-editor" initialFocus={dialogRef} aria-label={`Fix alignment for track ${track.trackNo}`} tabIndex={-1}>
+          <Dialog.Popup className="modal alignment-editor" initialFocus={dialogRef} aria-label={`Fix alignment for ${track.label}`} tabIndex={-1}>
             <div className="modal-header">
               <div>
                 <Dialog.Title>Fix alignment</Dialog.Title>
                 <Dialog.Description className="hint">
-                  Track {track.trackNo} – {track.label} · {track.mp3Path ? fileNameOf(track.mp3Path) : "no MP3"}
+                  {track.label} · {track.mp3Path ? fileNameOf(track.mp3Path) : "no MP3"}
                 </Dialog.Description>
               </div>
               <span className="spacer" />

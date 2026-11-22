@@ -110,7 +110,7 @@ describe.skipIf(!ffmpeg || !fpcalc)("Analyzer end-to-end (synthetic audio)", () 
     trackInputs = tracks.map((samples, i) => {
       const mp3Path = path.join(releaseDir, `0${i + 1} - Track.wav`);
       writeWav(mp3Path, samples);
-      return { trackKey: `0${i + 1} - track`, trackNo: i + 1, mp3Path };
+      return { trackKey: `0${i + 1} - track`, mp3Path };
     });
 
     // Class recording: talking noise, tracks 1, 2 and 4 (3 is skipped), room noise + "voice-over" over everything.
@@ -143,23 +143,36 @@ describe.skipIf(!ffmpeg || !fpcalc)("Analyzer end-to-end (synthetic audio)", () 
 
     // Only tracks 1 and 3 are known at first (3 is not in the video).
     const first = await analyzer.analyzeVideo({ ...base, tracks: [trackInputs[0], trackInputs[2]] });
-    expect(first.alignment.tracks.map((t) => t.trackNo)).toEqual([1]);
+    expect(first.alignment.tracks.map((t) => t.trackKey)).toEqual(["01 - track"]);
     expect(first.cachedTracks).toBe(0);
 
     // More MP3s arrive: the two already-known tracks come from the cache.
     const second = await analyzer.analyzeVideo({ ...base, tracks: trackInputs });
     expect(second.cachedTracks).toBe(2);
     console.log(JSON.stringify(second.matchReport.results, null, 1));
-    const byNo = new Map(second.alignment.tracks.map((t) => [t.trackNo, t]));
+    const byKey = new Map(second.alignment.tracks.map((t) => [t.trackKey, t]));
     for (const [n, start] of Object.entries(starts)) {
-      const track = byNo.get(Number(n));
+      const track = byKey.get(`0${n} - track`);
       expect(track, `track ${n} matched`).toBeDefined();
       expect(Math.abs(track!.videoStartSec - start)).toBeLessThan(0.5);
     }
-    expect(byNo.has(3)).toBe(false);
-    expect(second.matchReport.results.find((r) => r.trackNo === 3)?.status).toBe("unmatched");
+    expect(byKey.has("03 - track")).toBe(false);
+    expect(second.matchReport.results.find((r) => r.trackKey === "03 - track")?.status).toBe("unmatched");
 
     const third = await analyzer.analyzeVideo({ ...base, tracks: trackInputs });
     expect(third.cachedTracks).toBe(4);
+  }, 240_000);
+
+  it("places every confident match even when tracks arrive out of order", async () => {
+    const analyzer = new Analyzer({ ffmpegPath: ffmpeg, fpcalcPath: fpcalc, cacheDir });
+    const shuffled = [trackInputs[3], trackInputs[0], trackInputs[2], trackInputs[1]];
+    const result = await analyzer.analyzeVideo({ videoPath, fileName: "class.mp4", tracks: shuffled });
+
+    expect(result.matchReport.results.filter((r) => r.status === "unmatched")).toHaveLength(1);
+    for (const [n, start] of Object.entries(starts)) {
+      const track = result.alignment.tracks.find((t) => t.mp3Path === trackInputs[Number(n) - 1].mp3Path);
+      expect(track, `track ${n} matched`).toBeDefined();
+      expect(Math.abs(track!.videoStartSec - start)).toBeLessThan(0.5);
+    }
   }, 240_000);
 });

@@ -1,5 +1,5 @@
 import { stemOf } from "./files";
-import type { Track, TrackIdentity, TrackPair } from "./types";
+import type { Alignment, Track, TrackIdentity, TrackPair } from "./types";
 
 /** Normalization shared by track keys read from a file name and from a saved identity. */
 export function normalizeTrackKey(value: string): string {
@@ -10,23 +10,17 @@ export function trackKeyOf(filePath: string): string {
   return normalizeTrackKey(stemOf(filePath));
 }
 
-export function leadingNumber(stem: string): number | null {
-  const match = /^\s*(\d{1,3})(?!\d)/.exec(stem);
-  return match === null ? null : Number(match[1]);
-}
-
 interface TrackSeed {
   label: string;
   mp3Path: string | null;
   lrcPath: string | null;
-  order: number;
 }
 
 /**
  * Pair MP3 and LRC files into tracks by identical file name stem (case-insensitive), with
  * manual pairs taking precedence so files with unrelated names can be combined.
- * A track exists as soon as either file is present. Numbered files keep their number; the
- * rest get max+1 in the order added. Result is sorted by track number, then order added.
+ * A track exists as soon as either file is present. File names never determine a track's
+ * order or its placement in a video.
  *
  * `identities` keeps a track's key and label when its file path was swapped for a differently
  * named one ("Set File Path"), so its manual alignments and settings still find it.
@@ -54,7 +48,7 @@ export function buildTracks(
       existing[field] ??= filePath;
       return;
     }
-    byKey.set(key, { label: labelOf(filePath), mp3Path: null, lrcPath: null, order: byKey.size, [field]: filePath });
+    byKey.set(key, { label: labelOf(filePath), mp3Path: null, lrcPath: null, [field]: filePath });
   };
 
   // Manual pairs first: they keep the LRC's identity (or the MP3's when the LRC has none), and
@@ -67,7 +61,7 @@ export function buildTracks(
     if (byKey.has(key)) continue;
     pairedMp3s.add(pair.mp3Path);
     pairedLrcs.add(pair.lrcPath);
-    byKey.set(key, { label, mp3Path: pair.mp3Path, lrcPath: pair.lrcPath, order: byKey.size });
+    byKey.set(key, { label, mp3Path: pair.mp3Path, lrcPath: pair.lrcPath });
   }
   mp3Paths.forEach((p) => {
     if (!pairedMp3s.has(p)) upsert(p, "mp3Path");
@@ -76,12 +70,28 @@ export function buildTracks(
     if (!pairedLrcs.has(p)) upsert(p, "lrcPath");
   });
 
-  const entries = [...byKey.entries()];
-  let maxNumber = Math.max(0, ...entries.map(([, e]) => leadingNumber(e.label) ?? 0));
-  const tracks: Track[] = entries.map(([key, e]) => {
-    const own = leadingNumber(e.label);
-    return { key, trackNo: own ?? ++maxNumber, label: e.label, mp3Path: e.mp3Path, lrcPath: e.lrcPath };
+  return [...byKey.entries()].map(([key, e]) => ({
+    key,
+    label: e.label,
+    mp3Path: e.mp3Path,
+    lrcPath: e.lrcPath,
+  }));
+}
+
+/**
+ * Order tracks by where they appear in a video's current alignment. Tracks the alignment does not
+ * place keep their incoming order (the order files were added), as do equal starts.
+ * The input array is not modified.
+ */
+export function orderTracksByVideoStart(tracks: Track[], alignment: Alignment | null): Track[] {
+  if (alignment === null || alignment.tracks.length === 0) return tracks;
+  const startByKey = new Map(alignment.tracks.map((track) => [track.trackKey, track.videoStartSec]));
+  return [...tracks].sort((a, b) => {
+    const startA = startByKey.get(a.key);
+    const startB = startByKey.get(b.key);
+    if (startA !== undefined && startB !== undefined) return startA - startB;
+    if (startA !== undefined) return -1;
+    if (startB !== undefined) return 1;
+    return 0;
   });
-  const order = new Map(entries.map(([key, e]) => [key, e.order]));
-  return tracks.sort((a, b) => a.trackNo - b.trackNo || (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
 }

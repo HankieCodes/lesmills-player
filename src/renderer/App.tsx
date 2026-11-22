@@ -20,7 +20,7 @@ import {
   setVideoCaptions,
   setVideoLabel,
 } from "../shared/workspace";
-import type { Alignment, LrcCue, LrcLoadResult, Track, TrackStartOverride, WorkspaceFile } from "../shared/types";
+import type { Alignment, CaptionSource, LrcCue, LrcLoadResult, Track, TrackStartOverride, WorkspaceFile } from "../shared/types";
 import { findCurrentTrack, isAligned, mp3TimeForTrack, planSync, remapMasterTime, targetForTile } from "../sync/clock";
 import { AlignmentEditor, type AlignmentEdit, type AlignmentEditorVideo } from "./components/AlignmentEditor";
 import { ChoreographyTile, type Mp3ToggleState, type VideoColumn } from "./components/ChoreographyTile";
@@ -65,6 +65,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const [analysis, setAnalysis] = useState<Record<string, VideoAnalysis>>({});
+  const [captions, setCaptions] = useState<Record<string, CaptionSource | null>>({});
   const [lrcs, setLrcs] = useState<Record<string, LrcLoadResult["lrc"]>>({});
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [previewKey, setPreviewKey] = useState<string | null>(null);
@@ -89,6 +90,7 @@ export function App() {
   const lrcsRef = useRef(lrcs);
   lrcsRef.current = lrcs;
   const lrcLoads = useRef(new Map<string, Promise<LrcLoadResult | null>>());
+  const captionLoads = useRef(new Map<string, Promise<CaptionSource | null>>());
   // Set synchronously by the existence effect (which runs before analysis) so a missing file
   // is never analyzed while the check is in flight.
   const existsDoneRef = useRef(false);
@@ -114,7 +116,7 @@ export function App() {
     () =>
       tracks
         .filter((t) => t.mp3Path !== null && !missing.has(t.mp3Path))
-        .map((t) => ({ trackKey: t.key, trackNo: t.trackNo, mp3Path: t.mp3Path as string })),
+        .map((t) => ({ trackKey: t.key, mp3Path: t.mp3Path as string })),
     [tracks, missing],
   );
   const sig = useMemo(() => analyzable.map((t) => `${t.trackKey}=${t.mp3Path}`).join("|"), [analyzable]);
@@ -354,6 +356,29 @@ export function App() {
     }
   }, [workspace.primaryVideoPath, missing, videos, reference]);
 
+  // Embedded subtitles are extracted to WebVTT in the main process. A null result is cached
+  // there, so a video without captions is only probed once per content hash.
+  useEffect(() => {
+    if (!ready || !existsDoneRef.current) return;
+    for (const videoPath of videoPathsRef.current) {
+      if (missing.has(videoPath) || captions[videoPath] !== undefined) continue;
+      void runOnce(captionLoads.current, videoPath, () => window.lmplayer.captions(videoPath))
+        .then((source) => {
+          setCaptions((prev) => ({ ...prev, [videoPath]: source }));
+          uiLog(
+            "info",
+            source === null
+              ? `no extractable captions for ${videoPath}`
+              : `captions ready for ${videoPath} (${source.codec}, ${source.cueCount} cue(s))`,
+          );
+        })
+        .catch((error: unknown) => {
+          uiLog("warn", `caption extraction failed for ${videoPath}`, error);
+          setCaptions((prev) => ({ ...prev, [videoPath]: null }));
+        });
+    }
+  }, [ready, videoPathsKey, missing, captions]);
+
   // One LRC request per path: no retry loop, and a cache write failure cannot fake an error.
   useEffect(() => {
     for (const lrcPath of lrcPathsRef.current) {
@@ -489,6 +514,7 @@ export function App() {
       masterRef.current = 0;
       setTimeSec(0);
       setAnalysis({});
+      setCaptions({});
       setLrcs({});
       setWorkspace(next);
     },
@@ -526,7 +552,8 @@ export function App() {
   const clearCache = useCallback(async () => {
     await window.lmplayer.clearCache();
     setAnalysis({});
-    showMessage("Analysis cache cleared; videos will be analyzed again.");
+    setCaptions({});
+    showMessage("Analysis cache cleared; videos will be analyzed and captions re-extracted.");
   }, [showMessage]);
 
   const setPrimary = useCallback(
@@ -953,6 +980,7 @@ export function App() {
               volume={v.volume ?? 1}
               muted={v.muted ?? false}
               captions={v.captions ?? false}
+              caption={captions[v.path] ?? null}
               analysis={v.analysis}
               synced={target.synced}
               confidence={trackAlignment?.confidence ?? null}
@@ -974,13 +1002,14 @@ export function App() {
         })}
         {!isEmpty && (
           <ChoreographyTile
-            title={activeTrack ? `${synced ? "" : "Preview: "}Track ${activeTrack.trackNo} – ${activeTrack.label}` : "Choreography"}
+            title={activeTrack ? `${synced ? "" : "Preview: "}${activeTrack.label}` : "Choreography"}
             notSyncedNote={!synced && playableCount > 0 ? "not synced – follows video time" : null}
             cues={cues}
             activeIndex={activeIndex}
             loopIndex={loop && loop.trackKey === (activeTrack?.key ?? null) ? loop.cueIndex : null}
             onCueClick={(cue) => seek(masterTimeForMp3(cue.timeSec))}
             tracks={tracks}
+            primaryAlignment={refAlignment}
             missing={missing}
             videos={columns}
             activeKey={activeTrack?.key ?? null}
@@ -1033,7 +1062,7 @@ export function App() {
         timeSec={timeSec}
         durationSec={durationSec}
         speed={speed}
-        trackNo={synced ? (activeTrack?.trackNo ?? null) : null}
+        trackLabel={synced ? (activeTrack?.label ?? null) : null}
         loopActive={loop !== null}
         canSkipTracks={synced}
         onTogglePlay={togglePlay}

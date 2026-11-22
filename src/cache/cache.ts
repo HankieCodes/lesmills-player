@@ -169,6 +169,27 @@ export function writeParsedLrc(lrcSha: string, lrc: ParsedLrc, cacheDir: string)
   return writeJson(entryPath(cacheDir, "lrcs", lrcSha), lrc);
 }
 
+/**
+ * Outcome of looking for embedded captions in a video. "none" is cached too, so a video
+ * without captions does not have its subtitle streams probed again on every launch.
+ */
+export type CaptionRecord =
+  | { version: string; kind: "none" }
+  | { version: string; kind: "vtt"; language: string | null; codec: string; cueCount: number };
+
+/** The WebVTT file lives beside its JSON record, named only from the video's content hash. */
+export function captionVttPath(videoSha: string, cacheDir: string): string {
+  return path.join(cacheDir, "cache", "captions", `${videoSha}.vtt`);
+}
+
+export function readCaptionRecord(videoSha: string, cacheDir: string): Promise<CaptionRecord | null> {
+  return readJson<CaptionRecord>(entryPath(cacheDir, "captions", videoSha));
+}
+
+export function writeCaptionRecord(videoSha: string, record: CaptionRecord, cacheDir: string): Promise<void> {
+  return writeJson(entryPath(cacheDir, "captions", videoSha), record);
+}
+
 export async function clearCache(cacheDir: string): Promise<void> {
   await fs.rm(path.join(cacheDir, "cache"), { recursive: true, force: true });
 }

@@ -71,7 +71,6 @@ One JSON per video, rebuilt on every analysis and stored in the cache dir's `cac
   "tracks": [
     {
       "trackKey": "01 - warmup",
-      "trackNo": 1,
       "mp3Path": "C:\\…\\01 - Warmup.mp3",
       "videoStartSec": 62.31,
       "mp3StartSec": 0.0,
@@ -81,7 +80,6 @@ One JSON per video, rebuilt on every analysis and stored in the cache dir's `cac
     },
     {
       "trackKey": "02 - squats",
-      "trackNo": 2,
       "mp3Path": "C:\\…\\02 - Squats.mp3",
       "videoStartSec": 402.5,
       "mp3StartSec": 0.0,
@@ -91,7 +89,7 @@ One JSON per video, rebuilt on every analysis and stored in the cache dir's `cac
     }
   ],
   "generatedAt": "2026-11-08T…",
-  "alignerVersion": "0.4.0"
+  "alignerVersion": "0.5.0"
 }
 ```
 
@@ -100,7 +98,7 @@ One JSON per video, rebuilt on every analysis and stored in the cache dir's `cac
 ### 4.2 Tracks, pairing and the workspace file
 
 - A **track** is identified by its file-name stem (case-insensitive, whitespace-normalized). `05 - Squats.mp3` and `05 - Squats.lrc` are the same track wherever they live on disk. A `trackIdentities` entry keeps that key and display label when **Set File Path** swaps in a differently named file, so settings, pairs and manual alignments survive.
-- The **track number** is the leading digits of the stem; files without one get the next free number in the order added. Tracks sort by number.
+- Tracks keep the order in which their files were added; file names never determine their order or placement in a video.
 - A track exists as soon as **either** file is present. MP3 only: it aligns the videos but shows no choreography text. LRC only: it shows text but cannot be aligned yet.
 - **Workspaces are v3 only.** There is no migration: an older/invalid file is discarded and logged, the app starts empty, and the next auto-save writes v3.
 - The **workspace** is a JSON file listing only what the user added; everything else is derived. `manualAlignments` are the user's alignment-editor corrections (§6.3), stored so they survive **Clear cache** and travel with **Save copy…**:
@@ -150,10 +148,10 @@ Per video, for each MP3 track in the workspace:
 2. `fpcalc -json -raw -length 0` gives the Chromaprint raw fingerprint **series** (one 32-bit item ≈ every 0.124 s) for the whole video and for the MP3. Do **not** use the AcoustID web service; this is fully local.
 3. Take four probe windows (~20 s) spread across the MP3 and slide each over the whole video, minimizing bit-error rate. Probes that agree on the implied track start vote for it; the winning start is scored over the whole overlap. `confidence` combines the best probe's bit-error rate with probe agreement.
 4. **Fallback:** Pearson-normalized cross-correlation of the 4 Hz energy envelopes, accepted only at a higher confidence.
-5. Sanity checks when assembling the alignment: tracks (in track-number order) must have strictly increasing starts, and each start must lie inside the video (≤ ~10 s before 0 is clamped). Violations are omitted with a reason.
-6. **Manual corrections** win over the automatic result. When the alignment editor (§6.3) saves a lane, only that one track is reanalyzed: the video fingerprint and envelope are sliced from `selectedStart − 10 s` through `selectedStart + MP3 length + 5 s`. A confident match is accepted only if its implied start lands within `−10 s` to `+5 s` of the user's selection (one fingerprint item of slack at the bounds); otherwise the user's exact start is used with method `manual`. **A correction is never probed with the MP3 when the MP3's own automatic match already lies inside that window:** re-finding it there would snap the track back to the spot the user is moving away from, so the selected start is kept exactly. **When the MP3 is skipped, or finds no confident match**, the search retries with each other video's aligned audio for the same track as the probe: that video's fingerprint and envelope are sliced from its known start through the MP3's length and matched inside the edited video's window. The best accepted result from those references is used the same way and stored as `referenceVideoPath` in the guided result. Corrections are stored in the workspace (§4.2), not in the per-(video, MP3) match cache, so they are applied by every later analysis and are exempt from the increasing-order check (they never suppress another track's automatic match). Removing the MP3 or video removes its corrections.
+5. Sanity checks when assembling the alignment: each start must lie inside the video (≤ ~10 s before 0 is clamped). Fingerprint hits whose bit-error rate is indistinguishable from random (≥ 0.46) are rejected. There is no increasing-start rule: every confident match is placed at its own start, regardless of file name.
+6. **Manual corrections** win over the automatic result. When the alignment editor (§6.3) saves a lane, only that one track is reanalyzed: the video fingerprint and envelope are sliced from `selectedStart − 10 s` through `selectedStart + MP3 length + 5 s`. A confident match is accepted only if its implied start lands within `−10 s` to `+5 s` of the user's selection (one fingerprint item of slack at the bounds); otherwise the user's exact start is used with method `manual`. **A correction is never probed with the MP3 when the MP3's own automatic match already lies inside that window:** re-finding it there would snap the track back to the spot the user is moving away from, so the selected start is kept exactly. **When the MP3 is skipped, or finds no confident match**, the search retries with each other video's aligned audio for the same track as the probe: that video's fingerprint and envelope are sliced from its known start through the MP3's length and matched inside the edited video's window. The best accepted result from those references is used the same way and stored as `referenceVideoPath` in the guided result. Corrections are stored in the workspace (§4.2), not in the per-(video, MP3) match cache, so they are applied by every later analysis and never suppress another track's automatic match. Removing the MP3 or video removes its corrections.
 
-Confidence bands (`src/analyzer/status.ts`): ≥ 0.6 ok, 0.3–0.6 low (shown as a warning), < 0.3 unmatched. **Not yet tuned on real classes** (Phase 1 acceptance).
+Confidence bands (`src/analyzer/status.ts`): ≥ 0.5 ok, 0.3–0.5 low (shown as a warning), < 0.3 unmatched. Tuned on real classes; fingerprint hits at BER ≥ 0.46 are rejected regardless of confidence.
 
 Known wrinkles, by design:
 
@@ -178,7 +176,7 @@ Desktop app (Electron main process + React renderer); one *session* = the curren
 
 ### 6.1 Workspace & tiles (v1)
 
-- A *workspace* is the v3 JSON file described in §4.2: the videos (each with a rotating *Self*/*Masterclass* label or custom text, persisted volume/mute/captions and a `primaryVideoPath`), MP3 paths, LRC paths, manual pairs/track identities, one shared MP3 audio setting and the user's alignment-editor corrections. It is saved automatically on every change to `workspace.json` in the user data dir and reopened on launch. **New** clears it, **Open…** loads a v3 workspace file, **Save copy…** writes one anywhere. Only v3 is accepted — an old file is discarded and logged, not migrated. Files that have gone missing stay listed and are flagged; they are never analyzed. The ⋯ menus use Base UI primitives for keyboard access and hover submenus that close on pointer leave. Tile menus offer label changes, primary clock, audio settings, captions, Set File Path… and removal; the choreography menu offers the shared MP3 Volume/Mute and, per detached file, **Link to MP3** / **Link to LRC** submenus listing unpaired candidates. Every action is written to `main.log`.
+- A *workspace* is the v3 JSON file described in §4.2: the videos (each with a rotating *Self*/*Masterclass* label or custom text, persisted volume/mute/captions and a `primaryVideoPath`), MP3 paths, LRC paths, manual pairs/track identities, one shared MP3 audio setting and the user's alignment-editor corrections. It is saved automatically on every change to `workspace.json` in the user data dir and reopened on launch. **New** clears it, **Open…** loads a v3 workspace file, **Save copy…** writes one anywhere. Only v3 is accepted — an old file is discarded and logged, not migrated. Files that have gone missing stay listed and are flagged; they are never analyzed. The ⋯ menus use Base UI primitives for keyboard access and hover submenus that close on pointer leave. Tile menus offer label changes, primary clock, audio settings, captions (embedded subtitle streams are converted to cached WebVTT with ffmpeg, since Chromium cannot render in-container text tracks on its own), Set File Path… and removal; the choreography menu offers the shared MP3 Volume/Mute and, per detached file, **Link to MP3** / **Link to LRC** submenus listing unpaired candidates. Every action is written to `main.log`.
 - Tile types: **video tiles** (one per video) and one **choreography tile** holding the pooled MP3/LRC tracks, in a strict grid.
 - Any file can be added at any time. Videos are playable immediately; with no MP3s they play unsynchronized from 0:00.
 - **Analysis is automatic and incremental:** whenever the set of MP3s changes (or a video is added), every video whose alignment was built for a different MP3 set is re-analyzed. Jobs run one at a time; a progress bar and message show at the bottom of the video tile being analyzed. Because results are cached per (video, MP3) (§4.3), only new MP3s cost real work. MP3/LRC-only changes never need user action.
@@ -200,7 +198,7 @@ Opened by clicking the **active** track's name in the track table (only for trac
 
 No HTTP API in v1 — the Electron main process exposes an internal IPC surface between renderer and main/analyzer.
 
-- `lmplayer:analyze` `{videoPath, fileName, tracks: [{trackKey, trackNo, mp3Path}], manualStarts: [{trackKey, startSec, method, confidence}]}` — run the alignment job (main → analyzer module, serialized); returns alignment JSON + match report; progress is pushed on `lmplayer:analyze-progress`
+- `lmplayer:analyze` `{videoPath, fileName, tracks: [{trackKey, mp3Path}], manualStarts: [{trackKey, startSec, method, confidence}]}` — run the alignment job (main → analyzer module, serialized); returns alignment JSON + match report; progress is pushed on `lmplayer:analyze-progress`
 - `lmplayer:alignTrack` `{videoPath, mp3Path, startSec, fallbackVideos: [{videoPath, startSec}]}` — guided reanalysis for the alignment editor (§5 step 6); `fallbackVideos` are other videos already aligned for the same track. Returns `{startSec, matched, method, confidence, searchedFromSec, searchedToSec, referenceVideoPath, reason}`; `referenceVideoPath` is set when another video's audio produced the match. Shares the analyzer's one-job-at-a-time queue.
 - `lmplayer:lrc` `path` — parsed LRC `{cues: [{timeSec, text}]}`
 - `lmplayer:pickFiles` — native multi-select dialog; `lmplayer:exists` — which paths still exist
@@ -213,7 +211,7 @@ Auth: none in-app — the desktop app authenticates via the OS user session. No 
 ## 8. Phases
 
 **Phase 0 — Verify assumptions (no code beyond scripts)**
-- [ ] Capture one real `.lrc` and a set of real MP3 file names as fixtures (naming, metadata tags, track numbering) to confirm the pairing rules in §4.2.
+- [ ] Capture one real `.lrc` and a set of real MP3 file names as fixtures (naming, metadata tags) to confirm the pairing rules in §4.2.
 - [ ] Confirm masterclass video formats/codecs.
 - [ ] Identify one recorded self-teaching video + its release; confirm the local source (user-picked file / Immich library path) is usable in the Electron app.
 - [ ] Check self-video codec (`ffprobe`): H.264 vs HEVC → decides the proxy question in §6.

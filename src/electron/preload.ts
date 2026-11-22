@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AnalyzeInput, AnalyzeOutput, AnalyzeProgress } from "../analyzer/analyzer";
 import type { FileKind } from "../shared/files";
-import type { GuidedAlignInput, GuidedAlignmentResult, LrcLoadResult, WorkspaceFile } from "../shared/types";
+import type { CaptionSource, GuidedAlignInput, GuidedAlignmentResult, LrcLoadResult, WorkspaceFile } from "../shared/types";
 
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -10,6 +10,8 @@ const api = {
   /** Reanalyze one track only around a start picked in the alignment editor. */
   alignTrack: (input: GuidedAlignInput) => invoke<GuidedAlignmentResult>("lmplayer:alignTrack", input),
   loadLrc: (lrcPath: string) => invoke<LrcLoadResult | null>("lmplayer:lrc", lrcPath),
+  /** Embedded captions extracted to a WebVTT track; null when ffmpeg cannot provide them. */
+  captions: (videoPath: string) => invoke<CaptionSource | null>("lmplayer:captions", videoPath),
   /** Native multi-select file dialog (videos, MP3, LRC). */
   pickFiles: () => invoke<string[]>("lmplayer:pickFiles"),
   /** Native single-file picker used to replace or attach one file of a given kind. */

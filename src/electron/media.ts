@@ -27,6 +27,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".3gp": "video/3gpp",
   ".flv": "video/x-flv",
   ".mp3": "audio/mpeg",
+  ".vtt": "text/vtt",
 };
 
 export function contentTypeFor(filePath: string): string {

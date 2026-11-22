@@ -13,7 +13,8 @@ interface TransportBarProps {
   timeSec: number;
   durationSec: number;
   speed: number;
-  trackNo: number | null;
+  /** Name of the active track when the video is synced; hidden otherwise. */
+  trackLabel: string | null;
   loopActive: boolean;
   /** Previous/next track need an alignment. */
   canSkipTracks: boolean;
@@ -27,7 +28,7 @@ interface TransportBarProps {
 }
 
 export function TransportBar(props: TransportBarProps) {
-  const { playing, disabled, timeSec, durationSec, speed, trackNo, loopActive } = props;
+  const { playing, disabled, timeSec, durationSec, speed, trackLabel, loopActive } = props;
   return (
     <div className="transport">
       <input
@@ -43,7 +44,7 @@ export function TransportBar(props: TransportBarProps) {
       <div className="transport-row">
         <span className="time">
           {formatTime(timeSec)} / {formatTime(durationSec)}
-          {trackNo !== null && <span className="badge dim">track {trackNo}</span>}
+          {trackLabel !== null && <span className="badge dim">{trackLabel}</span>}
         </span>
         <div className="transport-center">
           <button disabled={disabled || !props.canSkipTracks} onClick={props.onPrevTrack} title="Previous track / restart track">

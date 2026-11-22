@@ -1,4 +1,3 @@
-import { spawn } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -14,9 +13,10 @@ import {
   type AudioFeatures,
   type TrackMatchRecord,
 } from "../cache/cache";
-import { crossCorrelation, matchFingerprintSeries } from "./align";
+import { crossCorrelation, isFingerprintMatch, matchFingerprintSeries } from "./align";
 import { matchTrackAgainstReferences, matchGuided, type VideoAudioReference } from "./guided";
 import { parseLrc } from "./lrc";
+import { runProcess } from "./process";
 import { CROSSFADE_TOLERANCE_SEC, GOOD_CONFIDENCE, MIN_CONFIDENCE, statusForConfidence } from "./status";
 import type {
   Alignment,
@@ -30,7 +30,8 @@ import type {
   TrackStartOverride,
 } from "../shared/types";
 
-export const ALIGNER_VERSION = "0.4.0";
+/** Bumped when matching rules change so stale match records are not reused. */
+export const ALIGNER_VERSION = "0.5.0";
 
 export type AnalyzerLogLevel = "info" | "warn" | "error";
 export type AnalyzerLog = (level: AnalyzerLogLevel, message: string, detail?: unknown) => void;
@@ -71,35 +72,6 @@ export interface AnalyzerOptions {
   onProgress?: (progress: AnalyzeProgress) => void;
   /** Injected by the Electron main process so the analyzer stays free of Electron imports. */
   onLog?: AnalyzerLog;
-}
-
-interface ProcessResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-function runProcess(command: string, args: string[]): Promise<ProcessResult> {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { windowsHide: true });
-    const out: Buffer[] = [];
-    let stderr = "";
-    let settled = false;
-    child.stdout?.on("data", (d: Buffer) => out.push(d));
-    child.stderr?.on("data", (d: Buffer) => {
-      stderr = (stderr + d.toString()).slice(-4000);
-    });
-    child.on("error", (err) => {
-      if (settled) return;
-      settled = true;
-      resolve({ code: null, stdout: "", stderr: `${stderr}\n${err.message}` });
-    });
-    child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      resolve({ code, stdout: Buffer.concat(out).toString("utf8"), stderr });
-    });
-  });
 }
 
 /** Parse a WAV file's `data` chunk location. */
@@ -274,14 +246,21 @@ export class Analyzer {
 
   private matchTrack(video: AudioFeatures, track: AudioFeatures): TrackMatchRecord {
     const fp = matchFingerprintSeries(video.fingerprint, track.fingerprint);
-    if (fp !== null && fp.confidence >= MIN_CONFIDENCE) {
+    if (isFingerprintMatch(fp) && fp.confidence >= MIN_CONFIDENCE) {
       return { startSec: fp.offsetSec, confidence: fp.confidence, method: "chromaprint", reason: "matched" };
     }
     const cc = crossCorrelation(video.envelope, track.envelope, video.envelopeFrameSec);
     if (cc !== null && cc.confidence >= GOOD_CONFIDENCE) {
       return { startSec: cc.offsetSec, confidence: cc.confidence, method: "cross-correlation", reason: "matched" };
     }
-    return { startSec: null, confidence: fp?.confidence ?? 0, method: null, reason: "no confident match" };
+    const usableFp = isFingerprintMatch(fp) ? fp : null;
+    const rejectedByBer = fp !== null && usableFp === null && fp.confidence >= MIN_CONFIDENCE;
+    return {
+      startSec: null,
+      confidence: usableFp?.confidence ?? 0,
+      method: null,
+      reason: rejectedByBer ? "near-random fingerprint" : "no confident match",
+    };
   }
 
   /**
@@ -345,7 +324,7 @@ export class Analyzer {
     const { videoPath } = input;
     const startedAt = Date.now();
     const report = (message: string, fraction: number) => this.onProgress({ videoPath, message, fraction });
-    const tracks = [...input.tracks].sort((a, b) => a.trackNo - b.trackNo);
+    const tracks = input.tracks;
     const manualStarts = new Map((input.manualStarts ?? []).map((m) => [m.trackKey, m]));
     this.log("info", `[analyze] start ${videoPath} with ${tracks.length} track(s), aligner ${this.alignerVersion}`);
 
@@ -366,7 +345,7 @@ export class Analyzer {
       const failures = new Map<string, string>();
       let cachedTracks = 0;
       for (const [index, track] of tracks.entries()) {
-        report(`Matching track ${track.trackNo} (${index + 1}/${tracks.length})…`, 0.1 + (0.9 * index) / tracks.length);
+        report(`Matching ${track.trackKey} (${index + 1}/${tracks.length})…`, 0.1 + (0.9 * index) / tracks.length);
         try {
           const mp3Sha = await cachedSha256(track.mp3Path, this.cacheDir);
           const cached = await readMatch(videoSha, mp3Sha, this.alignerVersion, this.cacheDir);
@@ -399,11 +378,9 @@ export class Analyzer {
       const durationSec = (await getVideoFeatures()).durationSec;
       const accepted: AlignmentTrack[] = [];
       const results: TrackMatchResult[] = [];
-      let previousStart = -Infinity;
       for (const track of tracks) {
         const fail = (reason: string): TrackMatchResult => ({
           trackKey: track.trackKey,
-          trackNo: track.trackNo,
           status: "unmatched",
           videoStartSec: null,
           confidence: null,
@@ -416,7 +393,6 @@ export class Analyzer {
           const videoStartSec = Math.max(0, Math.min(manual.startSec, durationSec));
           accepted.push({
             trackKey: track.trackKey,
-            trackNo: track.trackNo,
             mp3Path: track.mp3Path,
             videoStartSec,
             mp3StartSec: 0,
@@ -426,7 +402,6 @@ export class Analyzer {
           });
           results.push({
             trackKey: track.trackKey,
-            trackNo: track.trackNo,
             status: "ok",
             videoStartSec,
             confidence: manual.confidence,
@@ -445,16 +420,10 @@ export class Analyzer {
           const reason = `offset outside the video (${record.startSec.toFixed(2)} s, video ${durationSec.toFixed(2)} s)`;
           results.push(fail("offset outside the video"));
           this.log("warn", `[analyze] track ${track.trackKey}: ${reason}`);
-        } else if (record.startSec <= previousStart) {
-          const reason = `offset not after the previous track (${record.startSec.toFixed(2)} s ≤ ${previousStart.toFixed(2)} s)`;
-          results.push(fail("offset not after the previous track"));
-          this.log("warn", `[analyze] track ${track.trackKey}: ${reason}`);
         } else {
           const videoStartSec = Math.max(0, record.startSec);
-          previousStart = record.startSec;
           accepted.push({
             trackKey: track.trackKey,
-            trackNo: track.trackNo,
             mp3Path: track.mp3Path,
             videoStartSec,
             mp3StartSec: 0,
@@ -464,7 +433,6 @@ export class Analyzer {
           });
           results.push({
             trackKey: track.trackKey,
-            trackNo: track.trackNo,
             status: statusForConfidence(record.confidence),
             videoStartSec,
             confidence: record.confidence,

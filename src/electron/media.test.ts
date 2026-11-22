@@ -57,6 +57,10 @@ describe("contentTypeFor", () => {
     expect(contentTypeFor("/media/class.mp3")).toBe("audio/mpeg");
   });
 
+  it("maps generated WebVTT sidecars", () => {
+    expect(contentTypeFor("/cache/captions/abc.vtt")).toBe("text/vtt");
+  });
+
   it("falls back for unknown extensions", () => {
     expect(contentTypeFor("/media/class.xyz")).toBe("application/octet-stream");
     expect(contentTypeFor("/media/README")).toBe("application/octet-stream");

@@ -3,14 +3,16 @@ import { createReadStream, promises as fs } from "fs";
 import * as path from "path";
 import { Readable } from "stream";
 import { Analyzer, type AnalyzeInput } from "../analyzer/analyzer";
+import { CaptionExtractor, toSrcLang } from "../analyzer/captions";
 import { clearCache, getCacheDir, readJson, setCacheLogger, writeJson } from "../cache/cache";
 import { AUDIO_EXTENSIONS, LRC_EXTENSIONS, VIDEO_EXTENSIONS, type FileKind } from "../shared/files";
 import { parseWorkspace } from "../shared/workspace";
-import type { GuidedAlignInput, WorkspaceFile } from "../shared/types";
+import type { CaptionSource, GuidedAlignInput, WorkspaceFile } from "../shared/types";
 import { log, logPath } from "./log";
 import { contentTypeFor, type ByteRange, parseByteRange } from "./media";
 
-const MEDIA_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS]);
+/** Files the media protocol serves: media plus the WebVTT sidecars extracted from videos. */
+const SERVABLE_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, ".vtt"]);
 const exe = process.platform === "win32" ? ".exe" : "";
 
 let mainWindow: BrowserWindow | null = null;
@@ -36,6 +38,12 @@ function getAnalyzer(): Analyzer {
     onLog: log,
   });
   return analyzer;
+}
+
+let captions: CaptionExtractor | null = null;
+function getCaptions(): CaptionExtractor {
+  captions ??= new CaptionExtractor({ ffmpegPath: binaryPath("ffmpeg"), cacheDir: getCacheDir(app.getPath("userData")), onLog: log });
+  return captions;
 }
 
 const workingWorkspacePath = () => path.join(app.getPath("userData"), "workspace.json");
@@ -64,7 +72,7 @@ function registerMediaProtocol(): void {
     } catch {
       return new Response("Bad request", { status: 400 });
     }
-    if (url.host !== "local" || !MEDIA_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+    if (url.host !== "local" || !SERVABLE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
       log("warn", `media: forbidden ${request.url}`);
       return new Response("Forbidden", { status: 403 });
     }
@@ -212,6 +220,19 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("lmplayer:lrc", (_event, lrcPath: string) => getAnalyzer().loadLrc(lrcPath));
+
+  ipcMain.handle("lmplayer:captions", async (_event, videoPath: string): Promise<CaptionSource | null> => {
+    const result = await getCaptions().extract(videoPath);
+    if (result === null) return null;
+    const srcLang = toSrcLang(result.language);
+    return {
+      src: `lmplayer://local/${encodeURIComponent(result.filePath)}`,
+      srcLang,
+      label: srcLang === "" ? "Captions" : srcLang.toUpperCase(),
+      codec: result.codec,
+      cueCount: result.cueCount,
+    };
+  });
 
   // One analysis job at a time (see PLAN §10); the editor's guided reanalysis shares the queue.
   const enqueue = <T>(label: string, job: () => Promise<T>): Promise<T> => {

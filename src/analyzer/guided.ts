@@ -1,6 +1,6 @@
 import type { AudioFeatures } from "../cache/cache";
 import type { GuidedAlignmentResult } from "../shared/types";
-import { crossCorrelation, FP_ITEM_SEC, matchFingerprintSeries } from "./align";
+import { crossCorrelation, FP_ITEM_SEC, isFingerprintMatch, matchFingerprintSeries } from "./align";
 import { GOOD_CONFIDENCE, MIN_CONFIDENCE } from "./status";
 
 /** The alignment editor searches this far before the selected start… */
@@ -93,7 +93,7 @@ export function matchTrackInWindow(
   const fpTo = Math.min(video.fingerprint.length, Math.ceil(toSec / FP_ITEM_SEC));
   if (fpTo - fpFrom >= Math.min(160, track.fingerprint.length)) {
     const match = matchFingerprintSeries(video.fingerprint.slice(fpFrom, fpTo), track.fingerprint);
-    if (match !== null && match.confidence >= MIN_CONFIDENCE) {
+    if (isFingerprintMatch(match) && match.confidence >= MIN_CONFIDENCE) {
       const hit = accepted(fpFrom * FP_ITEM_SEC + match.offsetSec, match.confidence, "chromaprint");
       if (hit !== null) return hit;
     }

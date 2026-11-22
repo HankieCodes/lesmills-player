@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { statusForConfidence } from "../../analyzer/status";
-import { VIDEO_LABELS, type MatchReport } from "../../shared/types";
+import { VIDEO_LABELS, type CaptionSource, type MatchReport } from "../../shared/types";
 import { isPresetLabel } from "../../shared/workspace";
 import type { VideoAnalysis } from "../types";
 import { uiLog } from "../logging";
@@ -15,6 +15,8 @@ interface VideoTileProps {
   volume: number;
   muted: boolean;
   captions: boolean;
+  /** Extracted WebVTT sidecar, or null when none could be produced. */
+  caption: CaptionSource | null;
   analysis: VideoAnalysis | undefined;
   /** False when this video has no alignment (or the reference has none): it just plays from 0:00. */
   synced: boolean;
@@ -45,7 +47,7 @@ function captionTracks(video: HTMLVideoElement): TextTrack[] {
 }
 
 export function VideoTile(props: VideoTileProps) {
-  const { path, fileName, label, missing, isReference, volume, muted, captions, analysis, synced, confidence, manual, missingTrack, report, registerRef } =
+  const { path, fileName, label, missing, isReference, volume, muted, captions, caption, analysis, synced, confidence, manual, missingTrack, report, registerRef } =
     props;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const captionWarned = useRef(false);
@@ -97,10 +99,10 @@ export function VideoTile(props: VideoTileProps) {
     for (const track of tracks) track.mode = captions ? "showing" : "disabled";
     if (captions && tracks.length === 0 && !captionWarned.current) {
       captionWarned.current = true;
-      uiLog("warn", `captions on but no embedded subtitle tracks in ${path}`);
+      uiLog("warn", `captions on but no caption tracks available in ${path}`);
     }
     if (tracks.length > 0) captionWarned.current = false;
-  }, [captions, hasCaptions, path, missing]);
+  }, [captions, caption?.src, hasCaptions, path, missing]);
 
   const noCaptions = !hasCaptions;
 
@@ -166,7 +168,7 @@ export function VideoTile(props: VideoTileProps) {
           <MenuItem
             checked={captions}
             disabled={noCaptions && !captions}
-            title={noCaptions ? "No captions in this file" : undefined}
+            title={noCaptions ? "No captions could be extracted from this file" : undefined}
             onSelect={() => props.onCaptions(path, !captions)}
           >
             Show Closed Captions
@@ -206,7 +208,11 @@ export function VideoTile(props: VideoTileProps) {
               uiLog("warn", `video error for ${path}`);
             }}
             onLoadStart={() => setProblem(null)}
-          />
+          >
+            {caption && (
+              <track key={caption.src} kind="captions" src={caption.src} srcLang={caption.srcLang || undefined} label={caption.label} />
+            )}
+          </video>
         )}
         {problem && !missing && (
           <div className="video-note center">

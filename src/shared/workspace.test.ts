@@ -187,7 +187,7 @@ describe("workspace", () => {
     expect(replaced.mp3Audio).toEqual(ws.mp3Audio);
     expect(replaced.manualAlignments).toEqual(ws.manualAlignments);
     const nextTrack = buildTracks(replaced.mp3s, replaced.lrcs, replaced.trackPairs, replaced.trackIdentities)[0];
-    expect(nextTrack).toMatchObject({ key: track.key, trackNo: 5, label: track.label });
+    expect(nextTrack).toMatchObject({ key: track.key, label: track.label });
     expect(replaceTrackFile(ws, track, "mp3", "/m/05 - Squats.lrc")).toBe(ws);
   });
 

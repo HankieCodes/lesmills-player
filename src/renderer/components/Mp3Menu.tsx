@@ -43,7 +43,7 @@ function LinkMenu({
         if (path === null) return null;
         return (
           <MenuItem key={candidate.key} onSelect={() => onLink(candidate)}>
-            {candidate.trackNo}. {candidate.label} · {fileNameOf(path)}
+            {candidate.label} · {fileNameOf(path)}
           </MenuItem>
         );
       })}
@@ -77,7 +77,7 @@ function TrackMenu({
       label={
         <span className="menu-track-row">
           <span className={isActive ? "menu-track-name active" : "menu-track-name"}>
-            {track.trackNo}. {track.label}
+            {track.label}
           </span>
           {state !== "" && <span className="menu-track-state dim">{state}</span>}
         </span>

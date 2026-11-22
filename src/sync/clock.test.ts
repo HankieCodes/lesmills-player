@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { elementTimeForTrack, findCurrentTrack, mp3TimeForTrack, planSync, remapMasterTime, targetForTile } from "./clock";
 import type { Alignment, AlignmentTrack } from "../shared/types";
 
-function track(trackNo: number, videoStartSec: number): AlignmentTrack {
+function track(id: number, videoStartSec: number): AlignmentTrack {
   return {
-    trackKey: `t${trackNo}`,
-    trackNo,
-    mp3Path: `/m/${trackNo}.mp3`,
+    trackKey: `t${id}`,
+    mp3Path: `/m/${id}.mp3`,
     videoStartSec,
     mp3StartSec: 0,
     confidence: 0.9,
@@ -36,9 +35,9 @@ describe("findCurrentTrack", () => {
   const a = alignment([track(1, 60), track(2, 400), track(3, 800)]);
   it("returns null before the first track and the latest started track after", () => {
     expect(findCurrentTrack(a, 10)).toBeNull();
-    expect(findCurrentTrack(a, 60)?.trackNo).toBe(1);
-    expect(findCurrentTrack(a, 799)?.trackNo).toBe(2);
-    expect(findCurrentTrack(a, 5000)?.trackNo).toBe(3);
+    expect(findCurrentTrack(a, 60)?.trackKey).toBe("t1");
+    expect(findCurrentTrack(a, 799)?.trackKey).toBe("t2");
+    expect(findCurrentTrack(a, 5000)?.trackKey).toBe("t3");
   });
 });
 

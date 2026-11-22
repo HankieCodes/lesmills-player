@@ -6,8 +6,6 @@ export type MatchStatus = "ok" | "low" | "unmatched";
 export interface Track {
   /** Normalized file name stem; identity of the track across videos and workspaces. */
   key: string;
-  /** From the leading digits of the file name, else the next free number in the order added. */
-  trackNo: number;
   /** Stem as first seen, for display. */
   label: string;
   mp3Path: string | null;
@@ -16,7 +14,6 @@ export interface Track {
 
 export interface AlignmentTrack {
   trackKey: string;
-  trackNo: number;
   mp3Path: string;
   /** Video time (sec) at which this track's audio begins. */
   videoStartSec: number;
@@ -43,7 +40,6 @@ export interface Alignment {
 
 export interface TrackMatchResult {
   trackKey: string;
-  trackNo: number;
   status: MatchStatus;
   videoStartSec: number | null;
   confidence: number | null;
@@ -80,7 +76,6 @@ export interface LrcLoadResult {
 /** What the analyzer needs to know about a track: only the MP3 takes part in alignment. */
 export interface AnalyzeTrackInput {
   trackKey: string;
-  trackNo: number;
   mp3Path: string;
 }
 
@@ -161,6 +156,19 @@ export interface VideoEntry {
   captions?: boolean;
 }
 
+/** A WebVTT track extracted from a video's embedded subtitle stream, ready for `<track>`. */
+export interface CaptionSource {
+  /** lmplayer:// URL the renderer can put on <track src>. */
+  src: string;
+  /** BCP-47 language tag, empty when the container does not declare one. */
+  srcLang: string;
+  /** Label for the track and its tooltip. */
+  label: string;
+  /** Container codec (e.g. "mov_text"), for diagnostics. */
+  codec: string;
+  cueCount: number;
+}
+
 /** Volume/mute for the single synced MP3 player (which swaps between track files). */
 export interface Mp3AudioSettings {
   /** 0..1. */
@@ -174,7 +182,7 @@ export interface TrackIdentity {
   path: string;
   /** Original normalized stem key. */
   key: string;
-  /** Original display label / track number. */
+  /** Original display label. */
   label: string;
 }
 
