@@ -30,7 +30,7 @@ The app writes `%APPDATA%\lmplayer\logs\main.log` (macOS: `~/Library/Application
 
 ```bash
 pnpm install
-pnpm dev          # build + run Electron (needs ffmpeg and fpcalc on PATH on Linux/macOS)
+pnpm dev          # build + run Electron
 pnpm test         # unit tests
 pnpm lint
 pnpm typecheck
@@ -38,6 +38,8 @@ pnpm typecheck
 # end-to-end alignment test on synthetic audio (needs real binaries)
 LMPLAYER_FFMPEG=/path/to/ffmpeg LMPLAYER_FPCALC=/path/to/fpcalc pnpm test
 ```
+
+During development, the app looks for ffmpeg and fpcalc in the matching `resources/<platform>-<arch>/` directory (`resources/win/` on Windows), then directly in `resources/`, and finally on `PATH`. Fetch the bundled development binaries with `pnpm binaries:win`, `pnpm binaries:mac`, or `pnpm binaries:linux`.
 
 ## Windows build
 
@@ -54,6 +56,14 @@ pnpm dist:mac     # downloads macOS ffmpeg + fpcalc into resources/mac-{x64,arm6
 ```
 
 Each zip contains `Les Mills Player.app/` with the executable at `Contents/MacOS/lmplayer` (renamed by `scripts/after-pack.mjs`, since electron-builder derives both names from one setting) and the matching-architecture ffmpeg and fpcalc in `Contents/Resources/bin/`. It is unsigned.
+
+## Linux build
+
+```bash
+pnpm dist:linux   # downloads Linux ffmpeg + fpcalc for x64 and arm64, builds, writes dist/lmplayer-<version>-linux-<arch>.tar.gz
+```
+
+Each portable tarball contains the app directory with the matching-architecture ffmpeg and fpcalc in `resources/bin/`. The build is unsigned.
 
 ## Branding
 

@@ -8,13 +8,12 @@ import { clearCache, getCacheDir, readJson, setCacheLogger, writeJson } from "..
 import { AUDIO_EXTENSIONS, LRC_EXTENSIONS, VIDEO_EXTENSIONS, type FileKind } from "../shared/files";
 import { parseWorkspace } from "../shared/workspace";
 import type { CaptionSource, GuidedAlignInput, WorkspaceFile } from "../shared/types";
+import { resolveBinaryPath } from "./binaries";
 import { log, logPath } from "./log";
 import { contentTypeFor, type ByteRange, parseByteRange } from "./media";
 
 /** Files the media protocol serves: media plus the WebVTT sidecars extracted from videos. */
 const SERVABLE_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, ".vtt"]);
-const exe = process.platform === "win32" ? ".exe" : "";
-
 let mainWindow: BrowserWindow | null = null;
 let analysisQueue: Promise<unknown> = Promise.resolve();
 
@@ -22,17 +21,23 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "lmplayer", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
-function binaryPath(name: "ffmpeg" | "fpcalc"): string {
-  if (app.isPackaged) return path.join(process.resourcesPath, "bin", `${name}${exe}`);
-  const bundled = path.join(app.getAppPath(), "resources", process.platform === "win32" ? "win" : process.platform);
-  return process.platform === "win32" ? path.join(bundled, `${name}${exe}`) : name;
-}
-
 let analyzer: Analyzer | null = null;
 function getAnalyzer(): Analyzer {
   analyzer ??= new Analyzer({
-    ffmpegPath: binaryPath("ffmpeg"),
-    fpcalcPath: binaryPath("fpcalc"),
+    ffmpegPath: resolveBinaryPath("ffmpeg", {
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      platform: process.platform,
+      arch: process.arch,
+    }),
+    fpcalcPath: resolveBinaryPath("fpcalc", {
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      platform: process.platform,
+      arch: process.arch,
+    }),
     cacheDir: getCacheDir(app.getPath("userData")),
     onProgress: (progress) => mainWindow?.webContents.send("lmplayer:analyze-progress", progress),
     onLog: log,
@@ -42,7 +47,17 @@ function getAnalyzer(): Analyzer {
 
 let captions: CaptionExtractor | null = null;
 function getCaptions(): CaptionExtractor {
-  captions ??= new CaptionExtractor({ ffmpegPath: binaryPath("ffmpeg"), cacheDir: getCacheDir(app.getPath("userData")), onLog: log });
+  captions ??= new CaptionExtractor({
+    ffmpegPath: resolveBinaryPath("ffmpeg", {
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      platform: process.platform,
+      arch: process.arch,
+    }),
+    cacheDir: getCacheDir(app.getPath("userData")),
+    onLog: log,
+  });
   return captions;
 }
 

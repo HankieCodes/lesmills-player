@@ -41,12 +41,26 @@ async function fetchMac(outDir, tmp, arch) {
   chmodSync(path.join(outDir, "fpcalc"), 0o755);
 }
 
+async function fetchLinux(outDir, tmp, arch) {
+  const fpcalcArch = arch === "x64" ? "x86_64" : "arm64";
+  const fpcalcDir = `chromaprint-fpcalc-${FPCALC_VERSION}-linux-${fpcalcArch}`;
+  await download(`${CHROMAPRINT_URL}/${fpcalcDir}.tar.gz`, path.join(tmp, `${fpcalcDir}.tar.gz`));
+  execFileSync("tar", ["-xzf", path.join(tmp, `${fpcalcDir}.tar.gz`), "-C", tmp]);
+  copyFileSync(path.join(tmp, fpcalcDir, "fpcalc"), path.join(outDir, "fpcalc"));
+
+  await download(`${FFMPEG_STATIC_URL}/ffmpeg-linux-${arch}`, path.join(outDir, "ffmpeg"));
+  chmodSync(path.join(outDir, "ffmpeg"), 0o755);
+  chmodSync(path.join(outDir, "fpcalc"), 0o755);
+}
+
 const TARGETS = {
   win: { dir: "win", files: ["ffmpeg.exe", "fpcalc.exe"], fetch: fetchWindows },
   "mac-x64": { dir: "mac-x64", files: ["ffmpeg", "fpcalc"], fetch: (out, tmp) => fetchMac(out, tmp, "x64") },
   "mac-arm64": { dir: "mac-arm64", files: ["ffmpeg", "fpcalc"], fetch: (out, tmp) => fetchMac(out, tmp, "arm64") },
+  "linux-x64": { dir: "linux-x64", files: ["ffmpeg", "fpcalc"], fetch: (out, tmp) => fetchLinux(out, tmp, "x64") },
+  "linux-arm64": { dir: "linux-arm64", files: ["ffmpeg", "fpcalc"], fetch: (out, tmp) => fetchLinux(out, tmp, "arm64") },
 };
-const GROUPS = { win: ["win"], mac: ["mac-x64", "mac-arm64"] };
+const GROUPS = { win: ["win"], mac: ["mac-x64", "mac-arm64"], linux: ["linux-x64", "linux-arm64"] };
 
 const group = process.argv[2];
 if (!GROUPS[group]) {

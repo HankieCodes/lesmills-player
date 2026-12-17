@@ -17,7 +17,9 @@
     "dist:win": "pnpm binaries:win && pnpm build && electron-builder --win --x64 --publish never",
     "icon": "node scripts/build-icon.mjs",
     "dist:mac": "pnpm binaries:mac && pnpm build && electron-builder --mac --publish never",
-    "binaries:mac": "node scripts/fetch-binaries.mjs mac"
+    "binaries:mac": "node scripts/fetch-binaries.mjs mac",
+    "dist:linux": "pnpm binaries:linux && pnpm build && electron-builder --linux --publish never",
+    "binaries:linux": "node scripts/fetch-binaries.mjs linux"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -90,6 +92,27 @@
       "extraResources": [
         {
           "from": "resources/mac-${arch}",
+          "to": "bin",
+          "filter": [
+            "ffmpeg",
+            "fpcalc"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "resources/linux-${arch}",
           "to": "bin",
           "filter": [
             "ffmpeg",
