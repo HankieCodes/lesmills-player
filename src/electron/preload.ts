@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AnalyzeInput, AnalyzeOutput, AnalyzeProgress } from "../analyzer/analyzer";
+import type { AboutInfo } from "../shared/about";
 import type { FileKind } from "../shared/files";
 import type { CaptionSource, GuidedAlignInput, GuidedAlignmentResult, LrcLoadResult, WorkspaceFile } from "../shared/types";
 
@@ -24,6 +25,19 @@ const api = {
     saveAs: (workspace: WorkspaceFile) => invoke<string | null>("lmplayer:workspace:saveAs", workspace),
   },
   clearCache: () => invoke<void>("lmplayer:cache:clear"),
+  /** Version, copyright and the full ACKNOWLEDGEMENTS.txt for the About screen. */
+  about: () => invoke<AboutInfo>("lmplayer:about"),
+  /** Opens ACKNOWLEDGEMENTS.txt in the system's text editor; null on success, otherwise the reason. */
+  openAcknowledgements: () => invoke<string | null>("lmplayer:openAcknowledgements"),
+  /** Opens an HTTPS link in the system browser; rejects when the link cannot be opened. */
+  openExternal: (url: string) => invoke<void>("lmplayer:openExternal", url),
+  onAbout: (listener: () => void): (() => void) => {
+    const handler = () => listener();
+    ipcRenderer.on("lmplayer:about", handler);
+    return () => {
+      ipcRenderer.off("lmplayer:about", handler);
+    };
+  },
   /** Must run in the preload: File objects cannot cross IPC. */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   onProgress: (listener: (progress: AnalyzeProgress) => void): (() => void) => {

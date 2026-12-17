@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol } from "electron";
-import { createReadStream, promises as fs } from "fs";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
+import { createReadStream, existsSync, readFileSync, promises as fs } from "fs";
 import * as path from "path";
 import { Readable } from "stream";
 import { Analyzer, type AnalyzeInput } from "../analyzer/analyzer";
@@ -7,6 +7,7 @@ import { CaptionExtractor, toSrcLang } from "../analyzer/captions";
 import { clearCache, getCacheDir, readJson, setCacheLogger, writeJson } from "../cache/cache";
 import { AUDIO_EXTENSIONS, LRC_EXTENSIONS, VIDEO_EXTENSIONS, type FileKind } from "../shared/files";
 import { parseWorkspace } from "../shared/workspace";
+import { PRODUCT_NAME, type AboutInfo } from "../shared/about";
 import type { CaptionSource, GuidedAlignInput, WorkspaceFile } from "../shared/types";
 import { resolveBinaryPath } from "./binaries";
 import { log, logPath } from "./log";
@@ -16,6 +17,84 @@ import { contentTypeFor, type ByteRange, parseByteRange } from "./media";
 const SERVABLE_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, ".vtt"]);
 let mainWindow: BrowserWindow | null = null;
 let analysisQueue: Promise<unknown> = Promise.resolve();
+
+interface AppPackage {
+  build?: { productName?: string; copyright?: string };
+}
+let appPackage: AppPackage | null = null;
+
+/** productName and copyright from package.json, so the About screen needs no second copy of them. */
+function packageJson(): AppPackage {
+  if (appPackage !== null) return appPackage;
+  try {
+    appPackage = JSON.parse(readFileSync(path.join(app.getAppPath(), "package.json"), "utf8")) as AppPackage;
+  } catch (error) {
+    log("warn", "could not read package.json for the About screen", error);
+    appPackage = {};
+  }
+  return appPackage;
+}
+
+const appName = () => packageJson().build?.productName ?? PRODUCT_NAME;
+const copyrightLine = () => packageJson().build?.copyright ?? "Copyright © Hank";
+
+/** ACKNOWLEDGEMENTS.txt ships in Contents/Resources (macOS) or resources/ (Windows); dev builds read it from the repo. */
+function acknowledgementsPath(): string {
+  const packaged = path.join(process.resourcesPath, "ACKNOWLEDGEMENTS.txt");
+  return app.isPackaged ? packaged : path.join(app.getAppPath(), "resources", "ACKNOWLEDGEMENTS.txt");
+}
+
+function showAbout(): void {
+  const win = mainWindow;
+  if (win === null || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  win.webContents.send("lmplayer:about");
+}
+
+async function openAcknowledgementsFile(): Promise<string | null> {
+  const file = acknowledgementsPath();
+  if (!existsSync(file)) return "ACKNOWLEDGEMENTS.txt is missing from this build.";
+  const failure = await shell.openPath(file);
+  if (failure !== "") log("warn", `could not open ${file}`, failure);
+  return failure === "" ? null : failure;
+}
+
+/** An application menu with About on both platforms, plus the standard native entries. */
+function buildMenu(): void {
+  const aboutItem: Electron.MenuItemConstructorOptions = { label: `About ${appName()}`, click: showAbout };
+  const acknowledgementsItem: Electron.MenuItemConstructorOptions = { label: "Acknowledgements", click: () => void openAcknowledgementsFile() };
+  const isMac = process.platform === "darwin";
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac
+      ? [
+          {
+            label: appName(),
+            submenu: [
+              aboutItem,
+              { type: "separator" },
+              { role: "services" },
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              { role: "quit" },
+            ],
+          } satisfies Electron.MenuItemConstructorOptions,
+        ]
+      : []),
+    {
+      label: "Edit",
+      submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }],
+    },
+    { label: "View", submenu: [{ role: "togglefullscreen" }] },
+    { role: "windowMenu" },
+    { role: "help", submenu: isMac ? [acknowledgementsItem] : [aboutItem, acknowledgementsItem] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "lmplayer", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
@@ -186,6 +265,46 @@ function createWindow(): void {
 function registerIpc(): void {
   const dialogFor = <T>(show: (parent: BrowserWindow | undefined) => Promise<T>) => show(mainWindow ?? undefined);
 
+  ipcMain.handle("lmplayer:about", (): AboutInfo => {
+    const file = acknowledgementsPath();
+    let acknowledgements: string | null = null;
+    try {
+      acknowledgements = existsSync(file) ? readFileSync(file, "utf8") : null;
+    } catch (error) {
+      log("warn", `could not read ${file}`, error);
+    }
+    return {
+      name: appName(),
+      version: app.getVersion(),
+      copyright: copyrightLine(),
+      electron: process.versions.electron ?? "",
+      chromium: process.versions.chrome ?? "",
+      node: process.versions.node,
+      platform: process.platform,
+      arch: process.arch,
+      acknowledgements,
+    };
+  });
+
+  ipcMain.handle("lmplayer:openAcknowledgements", () => openAcknowledgementsFile());
+
+  /** Opens an HTTPS link in the system browser; anything else is refused. */
+  ipcMain.handle("lmplayer:openExternal", async (_event, url: string) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error(`Invalid URL: ${url}`);
+    }
+    if (parsed.protocol !== "https:") throw new Error(`Refusing to open URL with protocol ${parsed.protocol}`);
+    try {
+      await shell.openExternal(parsed.href);
+    } catch (error) {
+      log("warn", `could not open ${parsed.href}`, error);
+      throw error;
+    }
+  });
+
   ipcMain.handle("lmplayer:pickFiles", async () => {
     const result = await dialogFor((parent) => {
       const options: Electron.OpenDialogOptions = {
@@ -343,6 +462,17 @@ void app.whenReady().then(() => {
   setCacheLogger(log);
   log("info", `Les Mills Player ${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
   log("info", `packaged=${app.isPackaged} resources=${process.resourcesPath} userData=${userData} cache=${getCacheDir(userData)} log=${logPath()}`);
+  if (process.platform === "darwin") {
+    // The Dock's About item opens the native panel; the app menu opens the in-app screen.
+    app.setAboutPanelOptions({
+      applicationName: appName(),
+      applicationVersion: app.getVersion(),
+      version: app.getVersion(),
+      copyright: copyrightLine(),
+      credits: "Align Les Mills release MP3s to teaching videos, then play them in sync.",
+    });
+  }
+  buildMenu();
   registerMediaProtocol();
   registerIpc();
   createWindow();

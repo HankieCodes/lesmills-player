@@ -442,6 +442,11 @@ button.play {
   flex: 1;
 }
 
+/* Match the other topbar buttons; the generic menu trigger is more compact. */
+.topbar .topbar-menu {
+  padding: 6px 10px;
+}
+
 .app.dragging::after {
   content: "Drop to add to the workspace";
   position: fixed;
@@ -1053,4 +1058,75 @@ button.speaker {
 
 .label-modal .modal-body .hint {
   margin-top: 8px;
+}
+
+/* ---- about ---- */
+.modal.about-modal {
+  width: min(760px, 100%);
+}
+
+.about-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.about-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+
+.about-name {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.about-version {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.about-runtime {
+  margin: 10px 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.about-table {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.about-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.about-row:first-child {
+  border-top: none;
+}
+
+.about-license {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.about-acknowledgements {
+  max-height: 300px;
+  overflow: auto;
+  margin: 10px 0 0;
+  padding: 10px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

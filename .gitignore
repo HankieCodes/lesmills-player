@@ -8,3 +8,6 @@ coverage/
 resources/win/
 resources/mac-*/
 resources/linux-*/
+
+resources/ACKNOWLEDGEMENTS.txt
+resources/licenses/LICENSES.chromium.html

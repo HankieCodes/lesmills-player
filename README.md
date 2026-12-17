@@ -47,15 +47,21 @@ During development, the app looks for ffmpeg and fpcalc in the matching `resourc
 pnpm dist:win     # downloads ffmpeg.exe + fpcalc.exe into resources/win, builds, writes dist/lmplayer-<version>-win-x64.zip
 ```
 
-The zip is unpacked-and-run (`lmplayer.exe`); ffmpeg and fpcalc ship inside it. It is unsigned, so SmartScreen will warn. An NSIS installer needs Wine when cross-building on Linux, so only the zip is produced here.
+The zip is unpacked-and-run (`lmplayer.exe`); ffmpeg, fpcalc and `ACKNOWLEDGEMENTS.txt` ship inside it. It is unsigned, so SmartScreen will warn. An NSIS installer needs Wine when cross-building on Linux, so only the zip is produced here.
+
+`lmplayer.exe` carries the Les Mills Player icon from `resources/icon.png`. electron-builder writes it into the executable with resedit in-process, so no Wine is needed on Linux; `win.signExecutable: false` only skips code signing and leaves the icon and version metadata intact.
 
 ## macOS build
 
 ```bash
-pnpm dist:mac     # downloads macOS ffmpeg + fpcalc into resources/mac-{x64,arm64}, builds, writes dist/lmplayer-<version>-mac-<arch>.zip
+pnpm dist:mac     # downloads Apple Silicon ffmpeg + fpcalc into resources/mac-arm64, builds, writes dist/lmplayer-<version>-mac-arm64.zip
 ```
 
-Each zip contains `Les Mills Player.app/` with the executable at `Contents/MacOS/lmplayer` (renamed by `scripts/after-pack.mjs`, since electron-builder derives both names from one setting) and the matching-architecture ffmpeg and fpcalc in `Contents/Resources/bin/`. It is unsigned.
+Apple Silicon only: Intel Macs are no longer supported, since Apple discontinued them.
+
+The zip contains `Les Mills Player.app/` with the executable at `Contents/MacOS/lmplayer` (renamed by `scripts/after-pack.mjs`, since electron-builder derives both names from one setting) and the arm64 ffmpeg, fpcalc and `ACKNOWLEDGEMENTS.txt` in `Contents/Resources/`. It is unsigned.
+
+The bundled ffmpeg is the LGPL build from [gunnaringe/ffmpeg-lgpl](https://github.com/gunnaringe/ffmpeg-lgpl/releases/tag/9.0.2-3), pinned by SHA256 in `scripts/fetch-binaries.mjs`; it is LGPL 2.1, not GPL and not nonfree.
 
 ## Linux build
 
@@ -63,11 +69,17 @@ Each zip contains `Les Mills Player.app/` with the executable at `Contents/MacOS
 pnpm dist:linux   # downloads Linux ffmpeg + fpcalc for x64 and arm64, builds, writes dist/lmplayer-<version>-linux-<arch>.tar.gz
 ```
 
-Each portable tarball contains the app directory with the matching-architecture ffmpeg and fpcalc in `resources/bin/`. The build is unsigned.
+Each portable tarball contains the app directory with the matching-architecture ffmpeg and fpcalc in `resources/bin/`, plus `ACKNOWLEDGEMENTS.txt`. The build is unsigned.
+
+## Licenses and acknowledgements
+
+The About screen (the header's **⋯** menu → **About**, plus the macOS app menu and **Help → About** on Windows) shows the version, copyright, the third-party components and the full license texts for the app's bundled software. The same **⋯** menu also holds **Clear cache** and **Help**, which opens the [repo wiki](https://github.com/HankieCodes/lesmills-player/wiki) in your browser.
+
+`pnpm acknowledgements` regenerates `resources/ACKNOWLEDGEMENTS.txt` from `resources/licenses/` (FFmpeg and Chromaprint), Electron's own license and the production npm dependencies, using [generate-license-file](https://generate-license-file.js.org). `pnpm build` runs it automatically, and the archives include the file next to the binaries. FFmpeg and fpcalc are run as separate child processes, so their licenses do not extend to the app's own code; the file still carries their notices and source links.
 
 ## Branding
 
-`resources/logo.svg` is the logo (a tape reel with a play button, in the same coral `#ff7f50` accent as LM Lyrics). `pnpm icon` renders it to `resources/icon.png`, which electron-builder uses for the app icon.
+`resources/logo.svg` is the in-app logo (a wide tape reel with a play button, in the same coral `#ff7f50` accent as LM Lyrics). The app icon has its own master, `resources/icon.svg`: a full-bleed square dark tile with the reel centered. `pnpm icon` renders it to `resources/icon.png`, which electron-builder uses for every platform. Keep the artwork square and unmasked — macOS applies the rounded-rectangle mask itself, and Windows Explorer shows the square as-is.
 
 ## Layout
 

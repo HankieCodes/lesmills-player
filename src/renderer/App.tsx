@@ -23,8 +23,10 @@ import {
 import type { Alignment, CaptionSource, LrcCue, LrcLoadResult, Track, TrackStartOverride, WorkspaceFile } from "../shared/types";
 import { findCurrentTrack, isAligned, mp3TimeForTrack, planSync, remapMasterTime, targetForTile } from "../sync/clock";
 import { AlignmentEditor, type AlignmentEdit, type AlignmentEditorVideo } from "./components/AlignmentEditor";
+import { AboutModal } from "./components/AboutModal";
 import { ChoreographyTile, type Mp3ToggleState, type VideoColumn } from "./components/ChoreographyTile";
 import { LabelModal } from "./components/LabelModal";
+import { DropdownMenu, MenuItem, MenuSeparator } from "./components/Menu";
 import { Mp3Menu } from "./components/Mp3Menu";
 import { TransportBar } from "./components/TransportBar";
 import { VideoTile } from "./components/VideoTile";
@@ -33,6 +35,7 @@ import type { LoopRange, VideoAnalysis } from "./types";
 
 const UI_UPDATE_MS = 100;
 const SAVE_DEBOUNCE_MS = 300;
+const WIKI_URL = "https://github.com/HankieCodes/lesmills-player/wiki";
 const NO_ANALYSIS: VideoAnalysis = { sig: null, alignment: null, report: null, running: null, error: null };
 
 interface PlaybackView {
@@ -77,6 +80,7 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const [alignmentEditorKey, setAlignmentEditorKey] = useState<string | null>(null);
   const [labelModalPath, setLabelModalPath] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const masterRef = useRef(0);
   const playingRef = useRef(false);
@@ -454,6 +458,9 @@ export function App() {
       ),
     [],
   );
+
+  // The application menu (macOS) or Help menu (Windows) asks for the About screen.
+  useEffect(() => window.lmplayer.onAbout(() => setAboutOpen(true)), []);
 
   // Dropping a file anywhere must never navigate the window to it.
   useEffect(() => {
@@ -953,9 +960,24 @@ export function App() {
         <button onClick={newWorkspace}>New</button>
         <button onClick={() => void openWorkspace()}>Open…</button>
         <button onClick={() => void saveCopy()}>Save copy…</button>
-        <button onClick={() => void clearCache()} title="Forget all analysis results">
-          Clear cache
-        </button>
+        <DropdownMenu label="⋯" title="More actions" align="end" className="menu-trigger topbar-menu">
+          <MenuItem onSelect={() => void clearCache()} title="Forget all analysis results">
+            Clear cache
+          </MenuItem>
+          <MenuItem onSelect={() => setAboutOpen(true)}>About</MenuItem>
+          <MenuSeparator />
+          <MenuItem
+            onSelect={() => {
+              void window.lmplayer.openExternal(WIKI_URL).catch((error: unknown) => {
+                uiLog("warn", "could not open the wiki", error);
+                showMessage("Could not open the wiki in your browser (see log).", "warn");
+              });
+            }}
+            title={WIKI_URL}
+          >
+            Help (opens the wiki)
+          </MenuItem>
+        </DropdownMenu>
       </header>
       {message && (
         <div className="message" onClick={() => setMessage(null)} title="Click to dismiss">
@@ -1072,6 +1094,7 @@ export function App() {
           }}
         />
       )}
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
       <TransportBar
         playing={playing}
         disabled={playableCount === 0}
